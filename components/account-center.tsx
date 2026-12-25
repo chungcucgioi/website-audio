@@ -3,6 +3,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import {BookOpen,BookmarkCheck,CalendarDays,Crown,Flag,Headphones,Heart,History,LockKeyhole,PenLine,Play,Search,UserRound,X} from 'lucide-react';
 import {Avatar} from './image-input';
 import ProfileEditor from './profile-editor';
+import {OwnerSecurity} from './owner-security';
 import {GoogleLogin} from './google-login';
 import {MemberCard} from './member-card';
 import {Cover} from './covers';
@@ -105,6 +106,7 @@ export function AccountCenter({section,data,actions,reload,notify,logout,onPassw
   const u=data.user,admin=u.role==='admin',member=data.membership?.end>Date.now()&&!data.membership?.revoked;
   const tabs=[
     {key:'',icon:UserRound,name:'Thông tin cá nhân'},
+    ...(admin?[{key:'bao-mat',icon:LockKeyhole,name:'Bảo mật'}]:[]),
     {key:'yeu-thich',icon:Heart,name:'Truyện yêu thích'},
     {key:'lich-su',icon:History,name:admin?'Lịch sử đọc/nghe':'Lịch sử nghe'},
     {key:'bao-loi',icon:Flag,name:'Báo lỗi của tôi'}
@@ -124,7 +126,8 @@ export function AccountCenter({section,data,actions,reload,notify,logout,onPassw
         return <a key={key} href={href} onClick={e=>actions.link(e,href)} aria-current={current.key===key?'page':undefined}><Icon size={16}/>{name}</a>
       })}
     </nav>
-    {current.key==='bao-loi'?<Reports data={data} actions={actions}/>:
+    {admin&&current.key==='bao-mat'?<OwnerSecurity/>:
+    current.key==='bao-loi'?<Reports data={data} actions={actions}/>:
     current.key?<Collection key={current.key} data={data} actions={actions} saved={current.key==='yeu-thich'}/>:<>
       <div className="profile-summary">
         {member?<MemberCard data={data} profile/>:<div className="account-identity">
@@ -138,8 +141,8 @@ export function AccountCenter({section,data,actions,reload,notify,logout,onPassw
       </div>
       <section className="panel account-page">
         <ProfileEditor inline user={u} reload={reload} notify={notify} logout={logout} onPasswordChanged={onPasswordChanged}/>
-        <GoogleLogin data={data} done={async()=>{await reload();notify('Đã liên kết Google.')}}/>
-        {u.password_set!==0&&<button type="button" className="text-button recovery-link" onClick={()=>actions.modal({type:'recovery'})}>Tạo mã dự phòng cho tài khoản</button>}
+        {!admin&&<GoogleLogin data={data} done={async()=>{await reload();notify('Đã liên kết Google.')}}/>}
+        {admin?<a className="text-button recovery-link" href="/tai-khoan/bao-mat" onClick={e=>actions.link(e,'/tai-khoan/bao-mat')}><LockKeyhole size={16}/>Quản lý Passkey và thiết bị</a>:u.password_set!==0&&<button type="button" className="text-button recovery-link" onClick={()=>actions.modal({type:'recovery'})}>Tạo mã dự phòng cho tài khoản</button>}
       </section>
     </>}
   </div>

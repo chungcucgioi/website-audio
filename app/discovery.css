@@ -101,3 +101,25 @@
   .account-tabs a svg,.reading-mode svg { display:none }
   .cc-library .cc-bar .filter-row button { padding-inline:3px;letter-spacing:-.025em }
 }
+
+/* Owner account */
+.owner-security,.owner-box,.owner-box form { display:grid;min-width:0;gap:16px;grid-template-columns:minmax(0,1fr) }
+.owner-box :is(h2,h3),.owner-row {display:flex;align-items:center;gap:10px}
+.owner-box :is(h2,h3) {font-size:1.12rem;margin:0}
+.owner-box p,.owner-row small {color:var(--muted);font-size:.9rem;line-height:1.6;overflow-wrap:anywhere}
+.owner-box p.owner-status {color:var(--ink);background:var(--pale);padding:10px 14px;border-radius:10px;font-weight:600}
+.owner-box>.button {justify-self:start;max-width:100%;white-space:normal}
+.owner-row {border-top:1px solid var(--line);padding-top:14px;flex-wrap:wrap}
+.owner-row>div {min-width:0;flex:1 1 160px;overflow-wrap:anywhere}
+.owner-row small {display:block;margin-top:4px}
+.owner-fields {display:grid;grid-template-columns:1fr 1fr auto;align-items:end;gap:12px}
+.owner-fields label {min-width:0;margin:0;display:grid;gap:6px}
+.owner-fields input {min-width:0;width:100%;font-size:16px}
+.owner-codes {display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr))}
+.owner-codes code {user-select:all;border:1px solid var(--line);background:var(--pale);border-radius:6px;padding:8px;overflow-wrap:anywhere;font-size:13px}
+@media(max-width:760px){
+  .owner-security .panel {padding:16px}
+  .owner-fields {grid-template-columns:minmax(0,1fr)}
+  .owner-box .button {white-space:normal}
+  .account-tabs a:last-child:nth-child(odd) {grid-column:1/-1}
+}

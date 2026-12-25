@@ -64,7 +64,7 @@ try{
     if(id!==admin)await sql("INSERT INTO users(id,username,email,password,role,created) VALUES(?,?,?,?,'user',?)",id,id,id+'@example.test',encoded,Date.now()).run();
     const token=randomUUID();
     cookies[id]='__Host-nghe-session='+token;
-    await sql('INSERT INTO sessions(id,user_id,expires) VALUES(?,?,?)',hash(token),id,Date.now()+DAY).run();
+    await sql('INSERT INTO sessions(id,user_id,expires,active) VALUES(?,?,?,?)',hash(token),id,Date.now()+DAY,Date.now()).run();
   }
   const bytes=randomBytes(2*1024*1024+137);
   await bucket.put('audio/test',bytes);

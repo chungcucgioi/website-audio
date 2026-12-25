@@ -21,7 +21,8 @@
     "build:owned": "node scripts/owned-build.mjs",
     "test:migration": "python3 scripts/test-migration.py && esbuild scripts/test-migration-gate.ts --bundle --format=esm --platform=node --packages=external --outfile=outputs/test-migration-gate.mjs && node outputs/test-migration-gate.mjs",
     "test:owned-runtime": "node scripts/test-owned-runtime.mjs",
-    "test:playback": "esbuild scripts/test-playback.ts --bundle --format=esm --platform=node --packages=external --outfile=outputs/test-playback.mjs && node outputs/test-playback.mjs"
+    "test:playback": "esbuild scripts/test-playback.ts --bundle --format=esm --platform=node --packages=external --outfile=outputs/test-playback.mjs && node outputs/test-playback.mjs",
+    "test:owner": "node scripts/test-owner-security.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
@@ -29,6 +30,8 @@
     "@fontsource/be-vietnam-pro": "5.3.1",
     "@hookform/resolvers": "^5.7.1",
     "@shadcn/react": "^0.3.0",
+    "@simplewebauthn/browser": "13.3.0",
+    "@simplewebauthn/server": "13.3.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",

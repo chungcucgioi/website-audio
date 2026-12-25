@@ -37,6 +37,10 @@ let renderer:any;const checks:string[]=[];const label=(node:any):string=>node.ch
  const streamRequest=(size:number)=>new Request(origin+'/api/auth/login',{method:'POST',body:'x'.repeat(size)});
  const small=await boundedPayload(streamRequest(9));
  assert(small instanceof Request&&await small.text()==='xxxxxxxxx');
+ const wrapped=await boundedPayload({method:'POST',url:origin+'/api/auth/owner/login',
+   headers:new Headers({Origin:origin,Cookie:'test=1'}),body:streamRequest(4).body} as Request);
+ assert(wrapped instanceof Request&&wrapped.method==='POST'&&wrapped.headers.get('cookie')==='test=1'
+   &&wrapped.url===origin+'/api/auth/owner/login'&&await wrapped.text()==='xxxx');
  const overflow=await boundedPayload(streamRequest(16385));
  assert(overflow instanceof Response&&overflow.status===413);
  const now=200000;
@@ -555,6 +559,7 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
    progress:[{episode_id:episodes[0].id,position:4,duration:30,updated:now-1000},{episode_id:episodes[1].id,position:17,duration:30,updated:now}],
    favorites:['two']};
  Object.assign(globalThis,{fetch:(url:string,init?:any)=>{
+   if(url==='/api/auth/owner/status')return Response.json({keys:[],remaining:0,events:[],sessions:[{id:'test',device:'Trình duyệt thử',active:now,current:1}]});
    if(url==='/api/support')return Response.json({items:[{id:'mine',body:'Tập bị gián đoạn',created:now}]});
    if(url==='/api/admin/reading-history')return Response.json({items:[{id:'chap-1',story_id:'one',number:1,title:'Chương đầu',updated:now}]});
    return base(url,init);
@@ -572,6 +577,10 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  await act(async()=>renderer.unmount());
  location.pathname='/lich-su';fixture={...fixture,user:{...fixture.user,role:'admin'}};await mount();
  await press('Đã đọc (1)');assert(text().includes('/truyen/mot-cau-chuyen--one/doc/chap-1'));
+ await clickLink('/tai-khoan/bao-mat');
+ assert(text().includes('Bảo mật chủ sở hữu')&&text().includes('Thiết lập Passkey')&&text().includes('Thiết bị này'));
+ assert(!text().includes('Tạo mã dự phòng cho tài khoản'));
+ checks.push('Only the owner has a security tab with Passkey enrollment, sessions and activity');
  await act(async()=>renderer.unmount());
  location.pathname='/yeu-thich';fixture={...fixture,favorites:[]};await mount();
  assert(text().includes('Bạn chưa lưu truyện nào'));

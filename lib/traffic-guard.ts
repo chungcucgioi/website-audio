@@ -96,7 +96,9 @@ export async function boundedPayload(req:Request):Promise<Request|Response>{
       small.set(next.value,offset);
       offset+=next.value.length;
     }
-    return new Request(req,{body:small.slice(0,offset)});
+    // Vinext may wrap the incoming object in a framework Request. Workers
+    // require a URL or a native Request, even when replacing the entire body.
+    return new Request(req.url,{method:req.method,headers:new Headers(req.headers),body:small.slice(0,offset)});
   }catch{return deny(400,'Không đọc được yêu cầu.')}
   finally{reader.releaseLock()}
 }
