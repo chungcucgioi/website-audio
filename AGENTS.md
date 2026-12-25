@@ -18,7 +18,8 @@ Run `npm run check`, `npm run test:api`, `npm run test:audio`, `npm run test:pla
 - Original upload bytes stay untouched. Composite episodes are source playlists, not re-encoded audio.
 - Existing migration files 0000–0009 are immutable. Restoring a full schema dump and then replaying the initial migrations will fail or damage data. Establish a target baseline first.
 - Google login is opt-in as of migration 0019. Keep nonce, signature and audience validation and explicit password-authenticated linking. See docs/HOI-VIEN-VA-CONG-DONG.md.
-- The legacy bootstrap is now a per-isolate random sentinel; never reintroduce a fixed production hash. The owned Worker must go through `migrationTargetGate`; never bypass it to make an empty deployment look functional.
+- On a fresh Site, `ensureInitialAdmin` creates an administrator only with a valid `NGHE_BOOTSTRAP_ADMIN_PASSWORD_HASH` and no existing admin. Concurrent requests must create at most one administrator. Preserve existing passwords and roles on conflicts. Never promote the first registrant or seed sample content in production. See [fresh Site setup](docs/NEW-SITE.md) and [verification](docs/NEW-SITE-VERIFICATION.md).
+- Keep the independent Cloudflare Worker's `migrationTargetGate` in place. It requires a verified restore before serving requests.
 
 ## Cutover
 Follow `docs/migration/RUNBOOK.md`. A successful build or checksum comparison is NOT approval to cut over. Restored data, private staging acceptance tests, final frozen snapshot, backups, rollback/reverse-transfer plan and owner-approved write pause are required.

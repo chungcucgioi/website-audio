@@ -1,5 +1,7 @@
 # Nghe Audio
 
+Khi dựng một website mới, xem [cách tạo quản trị viên đầu tiên](docs/NEW-SITE.md) và [các bước kiểm tra trước khi sử dụng](docs/NEW-SITE-VERIFICATION.md).
+
 Xem [Hội viên, đăng nhập Google, truyện riêng và bình luận](docs/HOI-VIEN-VA-CONG-DONG.md) để cấu hình bản cập nhật từ migration `0019_member_access.sql`.
 
 Website nghe truyện tiếng Việt, giao diện sáng kem/xanh rừng và tối xanh rừng. React 19/Vinext trên Cloudflare Workers, D1 lưu dữ liệu và R2 lưu audio/ảnh. Giữ nguyên dữ liệu, tài khoản và quyền nghe đang có. Website public; nghe audio và thao tác cá nhân yêu cầu đăng nhập tài khoản website. Đăng nhập bằng Google có thể bật bằng Client ID ứng dụng web.
@@ -48,7 +50,7 @@ Website nghe truyện tiếng Việt, giao diện sáng kem/xanh rừng và tố
 
 ## Tài khoản, bình luận và thông báo
 
-- Hồ sơ sửa tên, email, điện thoại, mật khẩu, avatar. Đổi danh tính cần mật khẩu hiện tại. Ảnh nhận tệp/dán/URL HTTPS, raster kiểm tra signature. Admin sửa Cảnh giới, bìa và nhiều thể loại. Thể loại quản lý thêm/sửa/xóa, chuẩn hóa chống trùng.
+- Hồ sơ sửa tên, email, điện thoại, mật khẩu, avatar. Đổi danh tính cần mật khẩu hiện tại. Ảnh nhận tệp/dán/URL HTTPS, raster kiểm tra signature. Admin sửa Thông tin truyện, bìa và nhiều thể loại. Thể loại quản lý thêm/sửa/xóa, chuẩn hóa chống trùng.
 - Tên ghi nhớ của admin lưu trong `admin_aliases` theo admin và user; tìm kiếm trong danh sách quản trị. Không đổi profile, tên bình luận hoặc dữ liệu mà người dùng nhận được.
 - Mỗi truyện có tab Bình luận và đánh giá 1–5 sao. Dữ liệu lịch sử trước khi mở lại bình luận vẫn được ẩn.
 - Chuông thông báo cho người yêu thích khi tải/sửa/ghi đè/ẩn tập; tìm kiếm, chưa đọc và đánh dấu đã đọc. Sự kiện ghi cùng transaction thay đổi tập; không trùng do retry upload. Mất quyền xem hoặc bỏ yêu thích sẽ ẩn tin liên quan.
