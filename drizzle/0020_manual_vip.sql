@@ -1,0 +1,1 @@
+ALTER TABLE `membership_periods` ADD `manual_tier` integer;

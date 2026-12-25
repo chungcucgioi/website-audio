@@ -1,0 +1,7 @@
+/** Bound network waits so a stalled request cannot leave the interface locked. */
+export async function requestJSON(url:string,init:RequestInit={},options:{signal?:AbortSignal,timeoutMs?:number}={}):Promise<any>{
+ const controller=new AbortController(),timeoutMs=options.timeoutMs??20000;let expired=false,timer:ReturnType<typeof setTimeout>|undefined;
+ const abort=()=>controller.abort();options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
+ const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>{expired=true;controller.abort();reject(Object.assign(new Error('Kết nối quá lâu. Vui lòng thử lại; các phần audio đã tải vẫn được giữ.'),{status:408}))},timeoutMs)});
+ try{return await Promise.race([deadline,(async()=>{const r=await fetch(url,{...init,signal:controller.signal,cache:'no-store'});let data:any;try{data=await r.json()}catch{throw Object.assign(new Error(r.ok?'Máy chủ trả về dữ liệu chưa hợp lệ. Hãy thử lại.':'Máy chủ đang bận. Vui lòng thử lại.'),{status:r.status})}if(!r.ok)throw Object.assign(new Error(data.error||'Không thể thực hiện yêu cầu.'),{status:r.status});return data})()])}catch(e:any){if(expired)throw Object.assign(new Error('Kết nối quá lâu. Vui lòng thử lại; các phần audio đã tải vẫn được giữ.'),{status:408});if(e.name==='AbortError')throw e;if(e.status)throw e;throw new Error('Mất kết nối. Kiểm tra mạng và thử lại.')}finally{clearTimeout(timer);options.signal?.removeEventListener('abort',abort)}
+}

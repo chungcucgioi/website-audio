@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
+  <title>Chung Cực Giới</title>
+  <defs>
+    <linearGradient id="ink" x1="20" y1="55" x2="134" y2="126" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#231781"/><stop offset=".53" stop-color="#191592"/><stop offset="1" stop-color="#6325e4"/>
+    </linearGradient>
+    <linearGradient id="light" x1="65" y1="28" x2="100" y2="94" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffb20c"/><stop offset="1" stop-color="#ff8800"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M14 112A70 70 0 1 1 146 68C130 11 56 5 29 54Q14 77 22 104Z"/>
+  <circle cx="79" cy="70" r="40" fill="url(#light)"/>
+  <path fill="url(#ink)" d="M1 128 27 95l5 1 6-7 5 1 7-10 12-8 5 8 7 2 6 7 9 6 9-6 5-6 6-3 13 14 8-1 29 34q-41-5-79 28-39-31-79-27Z"/>
+  <path fill="#fff" d="M86 93q10 0 3 3c-30 7-29 9-9 12 30 4 38 11 21 23l-23 17c16-19 3-26-13-31-29-8-11-17 13-21q10-1 8-3Z"/>
+  <path fill="#fff" d="M2 126q44-19 78 18 34-37 78-18-42-7-78 26-36-33-78-26Z"/>
+  <path fill="url(#ink)" d="M8 126q37-5 72 24 35-29 72-24l-4 12q-34-7-68 17-34-24-68-17Z"/>
+</svg>

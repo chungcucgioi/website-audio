@@ -1,0 +1,10 @@
+{
+  "accountId": "",
+  "workerName": "nghe-audio-staging",
+  "databaseName": "nghe-audio-staging",
+  "databaseId": "",
+  "bucketName": "nghe-audio-staging",
+  "siteOrigin": "https://staging.your-domain.example",
+  "readOnly": true,
+  "workersDev": false
+}

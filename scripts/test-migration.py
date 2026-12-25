@@ -1,0 +1,63 @@
+import importlib.util,json,sqlite3,tempfile,shutil
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('inventory','scripts/migration-manifest.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+Path('outputs').mkdir(exist_ok=True)
+checks=[]
+with tempfile.TemporaryDirectory(dir='outputs') as d:
+    root=Path(d);db=root/'source.sqlite';objects=root/'objects';objects.mkdir();(objects/'audio').mkdir();(objects/'audio'/'one.wav').write_bytes(b'RIFF'+bytes(range(256))*100)
+    con=sqlite3.connect(db)
+    for migration in sorted(Path('drizzle').glob('*.sql')): con.executescript(migration.read_text())
+    con.execute("INSERT INTO users(id,username,password,role,created) VALUES('administrator','admin','test-fixture-hash','admin',1)")
+    con.execute("INSERT INTO stories(id,title,author,description,genre,color,created) VALUES('story','Story','Author','','Other','#000',1)")
+    con.execute("INSERT INTO episodes(id,story_id,title,number,object_key,bytes,mime,created,segments) VALUES('merged','story','Merged',1,'composite:merged',25604,'application/x-nghe-playlist',1,?)",(json.dumps([{'object_key':'audio/one.wav','duration':1,'bytes':25604,'mime':'audio/wav'}]),))
+    (objects/'samples').mkdir();(objects/'samples'/'clip').write_bytes(b'test audio sample')
+    con.execute("UPDATE stories SET sample_key='samples/clip',status='completed' WHERE id='story'")
+    con.execute("INSERT INTO plan_versions(version,name,days,price,scope,created) VALUES('sandbox','test',30,49000,'public',1)")
+    con.execute("INSERT INTO orders(id,user_id,intent,version,amount,currency,merchant,environment,created,expires,state) VALUES('order','fixture','intent','sandbox',49000,'VND','fixture','sepay:sandbox',1,15000,'paid')")
+    con.execute("INSERT INTO payments(txn,invoice,amount,paid_at,reference) VALUES('txn','order',49000,5,'test')")
+    con.execute("INSERT INTO membership_periods(invoice,user_id,source,start,end) VALUES('order','fixture','sepay:sandbox',6,2592000006)")
+    (objects/'branding').mkdir();(objects/'branding'/'photo').write_bytes(b'avatar')
+    con.execute("INSERT INTO app_settings(key,value) VALUES('site_avatar','photo')")
+    con.execute('CREATE TABLE future_data(id TEXT PRIMARY KEY, value BLOB)');con.execute('INSERT INTO future_data VALUES(?,?)',('one',b'\x00\xff'));con.commit();con.close()
+    (objects/'chapters').mkdir();(objects/'chapters'/'one.txt').write_text('Một bản thảo riêng.',encoding='utf-8')
+    con=sqlite3.connect(db);con.execute("INSERT INTO chapters(id,story_id,title,number,object_key,bytes,search_key,created) VALUES('chap','story','Bản thảo',1,'chapters/one.txt',24,'ban thao',1)");con.commit();con.close()
+    before=db.read_bytes();source=m.inventory(db,objects);assert db.read_bytes()==before;assert source['referencedObjects']==4;assert 'future_data' in source['tables'];checks.append('Full restored database is read-only; merged source references and additional tables are inventoried')
+    targetdb=root/'target.sqlite';shutil.copyfile(db,targetdb);target=m.inventory(targetdb,objects);m.compare(source,target);checks.append('Identical restored rows, schemas and audio hashes match')
+    restored=root/'restored-files';shutil.copytree(objects,restored)
+    m.compare(source,m.inventory(targetdb,restored))
+    con=sqlite3.connect(targetdb)
+    assert con.execute("SELECT m.end FROM membership_periods m JOIN payments p USING(invoice) JOIN orders o ON o.id=m.invoice WHERE o.state='paid' AND p.amount=o.amount").fetchone()==(2592000006,)
+    con.execute('UPDATE membership_periods SET end=end+1');con.commit();con.close()
+    try:m.compare(source,m.inventory(targetdb,restored));raise AssertionError('Modified entitlement accepted')
+    except ValueError:pass
+    shutil.copyfile(db,targetdb)
+    checks.append('Restored sandbox orders, receipts, membership expiry, sample and original media match; expiry drift detected')
+    con=sqlite3.connect(targetdb);con.execute("UPDATE users SET password='different-hash'");con.commit();con.close()
+    try:m.compare(source,m.inventory(targetdb,objects));raise AssertionError('Changed credentials accepted')
+    except ValueError:pass
+    checks.append('Password/account changes fail comparison without exposing credentials')
+    (objects/'audio'/'one.wav').write_bytes(b'changed')
+    try:m.compare(source,m.inventory(db,objects));raise AssertionError('Changed audio accepted')
+    except ValueError:pass
+    checks.append('Changed audio bytes fail checksum comparison')
+    (objects/'audio'/'one.wav').unlink()
+    try:m.inventory(db,objects);raise AssertionError('Missing audio accepted')
+    except ValueError:pass
+    checks.append('Missing referenced audio is rejected')
+    (objects/'audio'/'one.wav').write_bytes(b'RIFF'+bytes(range(256))*100)
+    con=sqlite3.connect(db);con.execute("INSERT INTO chapter_uploads(id,story_id,title,number,object_key,upload_id,size,fingerprint,created) VALUES('text-pending','story','Pending text',2,'chapters/pending.txt','test-partial',10,'fixture',1)");con.commit();con.close()
+    pending_text=m.inventory(db,objects)
+    try:m.compare(pending_text,pending_text);raise AssertionError('Pending text upload accepted for cutover')
+    except ValueError:pass
+    con=sqlite3.connect(db);con.execute("DELETE FROM chapter_uploads");con.commit();con.close()
+    checks.append('Unfinished text multipart uploads prevent cutover readiness')
+    con=sqlite3.connect(db);con.execute("INSERT INTO uploads(id,story_id,title,number,object_key,upload_id,mime,size,created) VALUES('pending','story','Pending',2,'audio/pending','old-provider-upload-id','audio/wav',10,1)");con.commit();con.close()
+    pending=m.inventory(db,objects)
+    try:m.compare(pending,pending);raise AssertionError('Pending multipart accepted for cutover')
+    except ValueError:pass
+    checks.append('Unfinished multipart sessions prevent cutover readiness')
+    con=sqlite3.connect(db);con.execute("UPDATE episodes SET story_id='missing-parent'");con.commit();con.close()
+    try:m.inventory(db,objects);raise AssertionError('Broken foreign keys accepted')
+    except ValueError:pass
+    checks.append('Broken relationships are rejected')
+print(json.dumps({'passed':len(checks),'checks':checks}))

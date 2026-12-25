@@ -1,0 +1,38 @@
+name: Deploy owned Cloudflare (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [staging, production]
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: owned-${{ inputs.target }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # Configure these environments BEFORE enabling this workflow. Private-repo
+    # environment support depends on the GitHub plan; CLI remains an alternative.
+    environment: ${{ inputs.target }}
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check && npm run test:migration && npm run test:api && npm run test:audio && npm run test:playback && npm run test:quality && npm run test:ui
+      - name: Write target configuration (not logged)
+        env:
+          TARGET_CONFIG: ${{ secrets.CLOUDFLARE_CONFIG_JSON }}
+        run: node -e 'const fs=require("node:fs"); if(!process.env.TARGET_CONFIG) throw Error("Missing target configuration"); fs.writeFileSync("deploy/cloudflare.local.json",process.env.TARGET_CONFIG,{mode:0o600})'
+      - run: npm run build:owned
+      # No automatic database migrations, imports, DNS changes or read/write switch.
+      # Target config defaults read-only; readOnly:false is permitted only after verified cutover.
+      - run: npx wrangler deploy --config dist/server/wrangler.json

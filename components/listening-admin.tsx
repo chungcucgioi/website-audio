@@ -1,0 +1,5 @@
+'use client';
+import React,{useEffect,useState} from 'react';
+import {api,time} from './shared';
+export function useListeningAdmin(enabled:boolean){const [items,setItems]=useState<any[]>([]),[error,setError]=useState('');useEffect(()=>{if(!enabled)return;let active=true,busy=false;const load=async()=>{if(busy)return;busy=true;try{const r=await api('admin/listening',undefined,'GET');if(active){setItems(r.items);setError('')}}catch{if(active){setItems([]);setError('Chưa cập nhật được trạng thái nghe.')}}finally{busy=false}};void load();const t=setInterval(()=>{if(!document.hidden)void load()},15000);return()=>{active=false;clearInterval(t)}},[enabled]);return {items,error}}
+export function ListeningStatus({items,userId}:{items:any[],userId:string}){const active=items.filter(x=>x.user_id===userId);return <small className="listening-status">{active.length?active.map((x,i)=><span key={x.episode_id+':'+i}>{x.playing?'● Đang phát':'Ⅱ Tạm dừng / đang tải'} · {x.story_title} · {x.episode_title} · {time(x.position)}<br/></span>):'Không có phiên nghe hoạt động'}</small>}
