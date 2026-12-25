@@ -1,5 +1,7 @@
 # Nghe Audio
 
+Xem [bảo mật chủ sở hữu](docs/OWNER-SECURITY.md) để đăng ký Passkey, lưu mã dự phòng, đóng phiên và cộng tác trên bản thử.
+
 Khi dựng một website mới, xem [cách tạo quản trị viên đầu tiên](docs/NEW-SITE.md) và [các bước kiểm tra trước khi sử dụng](docs/NEW-SITE-VERIFICATION.md).
 
 Xem [Hội viên, đăng nhập Google, truyện riêng và bình luận](docs/HOI-VIEN-VA-CONG-DONG.md) để cấu hình bản cập nhật từ migration `0019_member_access.sql`.

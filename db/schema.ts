@@ -1,7 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { sqliteTable, text, integer, real, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
-export const users = sqliteTable('users', {attention:integer('attention').notNull().default(0),archivedAt:integer('archived_at'),id:text('id').primaryKey(),username:text('username').notNull().unique(),email:text('email').unique(),password:text('password').notNull(),role:text('role').notNull().default('user'),allAccess:integer('all_access').notNull().default(0),googleSub:text('google_sub').unique(),passwordSet:integer('password_set').notNull().default(1),fullName:text('full_name').notNull().default(''),phone:text('phone').notNull().default(''),avatarUrl:text('avatar_url'),avatarKey:text('avatar_key'),updated:integer('updated').notNull().default(0),created:integer('created').notNull()});
-export const sessions = sqliteTable('sessions',{id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),expires:integer('expires').notNull()},t=>[index('sessions_expiry').on(t.expires)]);
+export const users = sqliteTable('users', {attention:integer('attention').notNull().default(0),archivedAt:integer('archived_at'),id:text('id').primaryKey(),username:text('username').notNull().unique(),email:text('email').unique(),password:text('password').notNull(),role:text('role').notNull().default('user'),allAccess:integer('all_access').notNull().default(0),googleSub:text('google_sub').unique(),passwordSet:integer('password_set').notNull().default(1),fullName:text('full_name').notNull().default(''),phone:text('phone').notNull().default(''),avatarUrl:text('avatar_url'),avatarKey:text('avatar_key'),updated:integer('updated').notNull().default(0),created:integer('created').notNull()},t=>[uniqueIndex('single_owner').on(t.role).where(sql`${t.role} = 'admin'`)]);
+export const sessions = sqliteTable('sessions',{
+ deviceId:text('device_id'),device:text('device'),ip:text('ip'),
+ started:integer('started').notNull().default(0),active:integer('active').notNull().default(0),
+ assurance:integer('assurance').notNull().default(0),exportUntil:integer('export_until').notNull().default(0),
+ id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),expires:integer('expires').notNull()},t=>[index('sessions_expiry').on(t.expires)]);
 export const stories=sqliteTable('stories',{
  viewCount:integer('view_count').notNull().default(0),
  originalTitle:text('original_title'), youtubeTitle:text('youtube_title'), recommended:integer('recommended').notNull().default(0),
@@ -97,3 +101,22 @@ export const storyRatings=sqliteTable('story_ratings',{
  userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
  stars:integer('stars').notNull(),updated:integer('updated').notNull()
 },t=>[primaryKey({columns:[t.storyId,t.userId]})]);
+
+// The only administrator is the site owner. Sign-in challenges never carry a session token.
+export const ownerKeys=sqliteTable('owner_keys',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
+ rp:text('rp').notNull(),publicKey:text('public_key').notNull(),counter:integer('counter').notNull(),
+ label:text('label').notNull(),created:integer('created').notNull(),used:integer('used').notNull()
+});
+export const ownerChallenges=sqliteTable('owner_challenges',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
+ purpose:text('purpose').notNull(),scope:text('scope').notNull(),origin:text('origin').notNull(),
+ challenge:text('challenge').notNull(),payload:text('payload').notNull(),expires:integer('expires').notNull()
+},t=>[index('owner_challenge_expiry').on(t.expires)]);
+export const ownerCodes=sqliteTable('owner_codes',{
+ digest:text('digest').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'})
+});
+export const ownerEvents=sqliteTable('owner_events',{
+ id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
+ label:text('label').notNull(),device:text('device').notNull(),ip:text('ip').notNull(),created:integer('created').notNull()
+},t=>[index('owner_events_recent').on(t.userId,t.created)]);

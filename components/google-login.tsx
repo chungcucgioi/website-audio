@@ -23,7 +23,7 @@ export function GoogleLogin({data,done}:{data:any,done:()=>Promise<void>}){
   latest.current=done;
   const user=data.user,linking=!!user;
   const [open,setOpen]=useState(!linking);
-  const available=!!data.googleClientId&&!user?.googleLinked&&(!linking||!!user.email&&!!user.password_set);
+  const available=user?.role!=='admin'&&!!data.googleClientId&&!user?.googleLinked&&(!linking||!!user.email&&!!user.password_set);
   useEffect(()=>{
     const box=container.current;
     if(!available||!box||!open)return;
@@ -49,6 +49,7 @@ export function GoogleLogin({data,done}:{data:any,done:()=>Promise<void>}){
     init().catch(e=>{if(active)setError(e.message||'Không tải được Google.')});
     return ()=>{active=false;box.replaceChildren()};
   },[available,open,attempt,user?.id,data.googleClientId,linking]);
+  if(user?.role==='admin')return null;
   if(user?.googleLinked)return <p className="form-hint">Đã liên kết tài khoản Google.</p>;
   if(!available)return null;
   if(!open)return <button type="button" className="text-button" onClick={()=>setOpen(true)}>Liên kết Google</button>;

@@ -27,6 +27,7 @@ export async function googleRoute(req:Request,ctx:any){
   const clientId=await googleClient();
   if(!clientId)fail('Đăng nhập Google chưa được cấu hình.',503);
   const u=await ctx.user(req);
+  if(u?.role==='admin')fail('Dùng mật khẩu quản trị và Passkey để đăng nhập.',403);
   const now=Date.now(),purpose=u?'link':'login';
   if(path.endsWith('/challenge')){
     const id=uid(),nonce=uid();
@@ -66,8 +67,9 @@ export async function googleRoute(req:Request,ctx:any){
     return json({ok:true});
   }
   // Local registration does not verify mailbox ownership. Never merge by email.
-  const found=await q('SELECT id,archived_at FROM users WHERE google_sub=?',p.sub).first<any>();
+  const found=await q('SELECT id,archived_at,role FROM users WHERE google_sub=?',p.sub).first<any>();
   if(found){
+    if(found.role==='admin')fail('Hãy đăng nhập bằng mật khẩu quản trị.',403);
     if(found.archived_at!==null)fail('Tài khoản không còn hoạt động.',403);
     return ctx.createSession(found.id);
   }

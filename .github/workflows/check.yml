@@ -17,5 +17,6 @@ jobs:
       - run: npm run test:audio
       - run: npm run test:playback
       - run: npm run test:ui
+      - run: npm run test:owner
       - run: npm run test:api
       - run: npm run test:migration
