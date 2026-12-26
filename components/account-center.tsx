@@ -54,7 +54,7 @@ function Collection({data,actions,saved}:any){
   const read=chapters.filter((c:any)=>catalog.has(c.story_id));
   const list=saved?data.favorites.filter((id:string)=>catalog.has(id)).map((id:string)=>({story_id:id})):reading?read:listened;
   const results=list.filter((v:any)=>matches(query,catalog.get(v.story_id)?.title,v.ep?.title,v.title));
-  const title=saved?'Truyện yêu thích':reading?'Đã đọc':'Đã nghe';
+  const title=saved?'Truyện theo dõi':reading?'Đã đọc':'Đã nghe';
   function toggle(next:boolean){switchMode(next);search('');more(20)}
   return <section className="account-collection">
     <div className="collection-tools">
@@ -107,7 +107,7 @@ export function AccountCenter({section,data,actions,reload,notify,logout,onPassw
   const tabs=[
     {key:'',icon:UserRound,name:'Thông tin cá nhân'},
     ...(admin?[{key:'bao-mat',icon:LockKeyhole,name:'Bảo mật'}]:[]),
-    {key:'yeu-thich',icon:Heart,name:'Truyện yêu thích'},
+    {key:'yeu-thich',icon:Heart,name:'Truyện theo dõi'},
     {key:'lich-su',icon:History,name:admin?'Lịch sử đọc/nghe':'Lịch sử nghe'},
     {key:'bao-loi',icon:Flag,name:'Báo lỗi của tôi'}
   ];

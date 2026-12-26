@@ -14,7 +14,7 @@ import {commitCatalogChange} from '../../../lib/catalog-revision';
 import {storyTransferRoute} from '../../../lib/story-transfer-route';
 import {playbackRoute} from '../../../lib/playback-session';
 import {chapterUploadRoute} from '../../../lib/chapter-uploads';
-import {fileTrashRoute} from '../../../lib/file-trash';
+import {fileTrashRoute,removeUnreferencedFiles} from '../../../lib/file-trash';
 import {chapterRoute} from '../../../lib/chapters';
 import {listeningRoute} from '../../../lib/listening-presence';
 import {byteRange,cachedAudio} from '../../../lib/media-stream';
@@ -102,12 +102,13 @@ async function state(req:Request, retry=true):Promise<Response>{
    return {allowed:direct||viaMembership,...(viaMembership?{allowedUntil:membership!.until}:{})};
  };
  const session=identity[0];
- const renewAfter=u&&!admin&&session.expires<(session.started||session.expires-listenerWindow)+listenerLimit
-    ?session.expires-listenerWindow+day:0;
+ const renewAfter=u&&!admin&&session.expires?session.expires-listenerWindow+day:0;
  return json({renewAfter,googleClientId:await googleClient(),googleManaged:admin&&!!env.GOOGLE_CLIENT_ID,plan:offer,membership,vipUntil:membership?.until||0,revision:rev[0]?.value||0,user:u?shapeUser(u):null,stories:stories.map(shapeStory),episodes:eps.map(e=>({...e,title:admin?cleanEpisodeTitle(e.title):listenerTitle(e),segments:parseSegments(e).map(p=>({duration:p.duration,bytes:p.bytes,mime:p.mime,title:admin?cleanEpisodeTitle(p.title):undefined})),...permission(e)})),grants,progress,favorites:favorites.map(f=>f.story_id),people:people.filter(x=>x.archived_at==null).map(shapeUser),trashedUsers:people.filter(x=>x.archived_at!=null).sort((a,b)=>b.archived_at-a.archived_at).map(shapeUser),allGrants,genres:genres.map(g=>g.name),trash:trash.map(shapeStory),deletedEpisodes:deletedEpisodes.map(e=>({...e,title:cleanEpisodeTitle(e.title)})),activeUploads,storyViewers,notificationUnread:await unreadNotifications(u)})
 }
 
-const day=86_400_000,listenerWindow=30*day,listenerLimit=365*day;
+// Listeners keep a rolling idle window. Passkeys and owner sessions use their
+// own, shorter limits. A legacy 30-day session becomes eligible immediately.
+const day=86_400_000,listenerWindow=365*day;
 function listenerCookie(token:string,seconds:number){
  return {'Set-Cookie':cookieName+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds};
 }
@@ -127,10 +128,10 @@ async function renewListener(req:Request,u:any){
  const now=Date.now(),token=sessionToken(req)!;
  const row=await db().prepare(`UPDATE sessions SET
    started=coalesce(nullif(started,0),expires-?),
-   expires=min(?,coalesce(nullif(started,0),expires-?)+?)
+   expires=?
    WHERE id=? AND user_id=? AND expires>? AND expires<=?
    AND EXISTS(SELECT 1 FROM users WHERE id=sessions.user_id AND role='user' AND archived_at IS NULL)
-   RETURNING expires`).bind(listenerWindow,now+listenerWindow,listenerWindow,listenerLimit,
+   RETURNING expires`).bind(30*day,now+listenerWindow,
      await hash(token),u.id,now,now+listenerWindow-day).first<{expires:number}>();
  if(!row)return json({ok:true});
  return json({ok:true},200,listenerCookie(token,Math.floor((row.expires-now)/1000)));
@@ -280,7 +281,15 @@ if(path[0]==='admin'&&path[1]==='trash'){
  if(req.method==='DELETE'){const b=await req.json() as any;if(b.confirm!==story.id)fail('Cần xác nhận xóa vĩnh viễn truyện.');
  const chapterPending=(await db().prepare('SELECT object_key,upload_id FROM chapter_uploads WHERE story_id=? AND completed_chapter_id IS NULL').bind(story.id).all()).results as any[];for(const x of chapterPending){try{await bucket().resumeMultipartUpload(x.object_key,x.upload_id).abort()}catch{}await bucket().delete(x.object_key)}
  const pending=(await db().prepare('SELECT * FROM uploads WHERE story_id=?').bind(story.id).all()).results;for(const x of (pending as any[]).filter(x=>!x.completed_episode_id))try{await bucket().resumeMultipartUpload(x.object_key,x.upload_id).abort()}catch{}
- const objects=(await db().prepare('SELECT object_key,segments FROM episodes WHERE story_id=?').bind(story.id).all()).results.flatMap((x:any)=>[x.object_key,...parseSegments(x).map((p:any)=>p.object_key)]).filter((k:string)=>!k.startsWith('demo:')&&!k.startsWith('composite:'));objects.push(...pending.filter((x:any)=>!x.completed_episode_id).map((x:any)=>x.object_key));objects.push(...(await db().prepare('SELECT object_key FROM chapters WHERE story_id=?').bind(story.id).all()).results.map((c:any)=>c.object_key));if(story.sample_key)objects.push(story.sample_key);if(story.cover_key)objects.push(story.cover_key);for(let i=0;i<objects.length;i+=1000)await bucket().delete(objects.slice(i,i+1000));
+ const audio=new Set<string>(pending.map(x=>String(x.object_key)));
+ const files=await db().prepare('SELECT object_key,segments FROM episodes WHERE story_id=?').bind(story.id).all();
+ for(const file of files.results){
+   audio.add(String(file.object_key));
+   for(const part of parseSegments(file))audio.add(part.object_key);
+ }
+ await removeUnreferencedFiles(false,audio,story.id);
+ const objects=(await db().prepare('SELECT object_key FROM chapters WHERE story_id=?').bind(story.id).all()).results.map(c=>String(c.object_key));
+ if(story.sample_key)objects.push(story.sample_key);if(story.cover_key)objects.push(story.cover_key);for(let i=0;i<objects.length;i+=1000)await bucket().delete(objects.slice(i,i+1000));
  await db().batch([db().prepare('DELETE FROM uploads WHERE story_id=?').bind(story.id),db().prepare('DELETE FROM stories WHERE id=? AND archived=1').bind(story.id)]);return json({ok:true})}
 }
 if(path[0]==='admin'&&path[1]==='users'&&path[3]==='alias'&&req.method==='PUT'){const target=await db().prepare('SELECT id FROM users WHERE id=? AND archived_at IS NULL').bind(str(path[2])).first();if(!target)fail('Không tìm thấy người dùng.',404);const b=await req.json() as any,alias=str(b.alias,0,100);if(alias)await db().prepare('INSERT INTO admin_aliases(admin_id,user_id,alias,updated) VALUES(?,?,?,?) ON CONFLICT(admin_id,user_id) DO UPDATE SET alias=excluded.alias,updated=excluded.updated').bind(u.id,path[2],alias,Date.now()).run();else await db().prepare('DELETE FROM admin_aliases WHERE admin_id=? AND user_id=?').bind(u.id,path[2]).run();return json({ok:true})}

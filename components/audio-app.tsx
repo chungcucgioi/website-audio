@@ -79,23 +79,33 @@ function AudioWorkspace(){
  useCatalogSync(dataRef,reload);
  useEffect(()=>{
    if(!data.renewAfter||!data.user||data.user.role==='admin')return;
-   let stopped=false,timer:ReturnType<typeof setTimeout>;
+   let stopped=false,inFlight=false,timer:ReturnType<typeof setTimeout>;
    async function renew(){
-     if(stopped)return;
+     if(stopped||inFlight)return;
+     clearTimeout(timer);
+     if(document.hidden||navigator.onLine===false)return;
      const delay=data.renewAfter-Date.now();
      if(delay>0){timer=setTimeout(renew,Math.min(delay,dayMs));return}
      // A failed refresh is not logout. Only /state can change account identity.
+     inFlight=true;
      try{
        await requestJSON('/api/auth/renew',{method:'POST'});
        if(!stopped)await reload(true);
      }catch(e:any){
        if(!stopped&&e.status===401)await reload(true).catch(()=>{});
      }
+     inFlight=false;
      if(!stopped)timer=setTimeout(renew,60000);
    }
    const dayMs=86400000;
+   document.addEventListener('visibilitychange',renew);
+   window.addEventListener('online',renew);
    void renew();
-   return ()=>{stopped=true;clearTimeout(timer)};
+   return ()=>{
+     stopped=true;clearTimeout(timer);
+     document.removeEventListener('visibilitychange',renew);
+     window.removeEventListener('online',renew);
+   };
  },[data.renewAfter,data.user?.id]);
 
  useEffect(()=>{setRoute(location.pathname);const params=new URLSearchParams(location.search),old=params.get('story'),invoice=params.get('order'),status=params.get('status');
@@ -229,7 +239,7 @@ function AudioWorkspace(){
    report:(s?:any,e?:any,invoice?:string)=>{const active=e||(s&&current?.story_id===s.id?current:null);setModal({type:'report',story:s,episode:active,invoice,position:active&&current?.id===active.id?getPosition():0})}
  };
  const settings=<PlayerSettings outputState={outputState} onOriginal={resetQuality} speed={speed} setSpeed={setSpeed} volume={volume} setVolume={setVolume} autoNext={autoNext} setAutoNext={setAutoNext} timer={timer} countdown={countdown} timerEnabled={!!current} setTimer={setTimer}/>;
- function episodeList(compact=false){return <EpisodePanel key={'episodes:'+story.id} story={story} data={data} current={current} playing={playing} requestEpisode={requestEpisode} publicEpisode={publicEpisode} reload={reload} notify={notify} setModal={m=>{setError('');setModal(m)}} compact={compact}/>}
+ function episodeList(compact=false){return <EpisodePanel key={'episodes:'+story.id+':'+(data.user?.id||'guest')} onBusy={handleUploadBusy} story={story} data={data} current={current} playing={playing} requestEpisode={requestEpisode} publicEpisode={publicEpisode} reload={reload} notify={notify} setModal={m=>{setError('');setModal(m)}} compact={compact}/>}
  return <div className={studio?"app-shell studio":"app-shell"}><a href="#main" className="skip-link">Đến nội dung chính</a>
  {!studio&&<header className="site-header">
    <div className="header-inner">
@@ -267,9 +277,9 @@ function AudioWorkspace(){
  <main id="main">{loadError&&!loading&&data.stories.length>0&&<div className="notice" role="alert"><p>{loadError}</p><button className="text-button" onClick={()=>reload().catch(()=>{})}>Thử cập nhật lại</button></div>}{loading?<div className="loading-screen"><Loader2 size={28} className="spin"/><p>Đang mở không gian nghe của bạn…</p></div>:loadError&&data.stories.length===0?<div className="empty-state"><Headphones size={32}/><h1>Chưa tải được thư viện</h1><p>{loadError}</p><button className="button" onClick={()=>reload().catch(()=>{})}>Thử lại</button></div>:parts[1]==='truyen'&&parts[2]?story?<>
  <div className="page-breadcrumb"><a href="/" onClick={e=>link(e,'/')}>Trang chủ</a><ChevronRight size={13}/>{isPlayer||isReader?<a href={storyPath(story)} onClick={e=>link(e,storyPath(story))}>{story.title}</a>:<span>{story.title}</span>}{isReader&&isAdmin&&<><ChevronRight size={13}/><span>Đọc Chap</span></>}{isPlayer&&<><ChevronRight size={13}/><span>Tập {pageEpisode.number}</span></>}</div>
  {isReader?(isAdmin?<ChapterReader userId={data.user.id} key={'reader:'+story.id+':'+data.user.id} story={story} chapterId={chapterId} shortcutsEnabled={!modal} hasMiniPlayer={!!current} onClose={()=>openStory(story,'chap')} onChapter={id=>go(chapterPath(story,id))}/>:<div className="empty-state"><Lock size={30}/><h1>Không tìm thấy nội dung</h1><button className="button secondary" onClick={()=>openStory(story)}>Về trang truyện</button></div>):parts[3]==='nghe'&&!pageEpisode?<div className="empty-state"><h1>Không tìm thấy tập</h1><button className="button" onClick={()=>openStory(story)}>Về trang truyện</button></div>:isPlayer?<>
- <section className="listening-panel panel"><div className="listening-art"><div className="sound-orbit" aria-hidden="true"><span/><span/><span/></div><Cover story={story}/><span className="listening-label"><AudioLines size={15}/>{isCurrentPage&&playing?'ĐANG LẮNG NGHE':'KHÔNG GIAN NGHE CỦA BẠN'}</span></div><div className="listening-content"><div className="section-heading"><span className="eyebrow">TẬP {String(pageEpisode.number).padStart(2,'0')} · {pageEpisode.allowed?'ĐÃ CÓ QUYỀN NGHE':'TẬP ĐANG KHÓA'}</span><button className="icon-button" aria-label="Tắt audio và về trang truyện" onClick={()=>{closeAudio();openStory(story)}}><X size={21}/></button></div><h1>{pageEpisode.title}</h1><a className="listening-story" href={storyPath(story)} onClick={e=>link(e,storyPath(story))}>{story.title}</a>
+ <section className="listening-panel panel"><div className="listening-art"><div className="sound-orbit" aria-hidden="true"><span/><span/><span/></div><Cover story={story}/><span className="listening-label"><AudioLines size={15}/>{isCurrentPage&&playing?'ĐANG LẮNG NGHE':'KHÔNG GIAN NGHE CỦA BẠN'}</span></div><div className="listening-content"><div className="section-heading"><span className="eyebrow">TẬP {pageEpisode.number} · {pageEpisode.allowed?'ĐÃ CÓ QUYỀN NGHE':'TẬP ĐANG KHÓA'}</span><button className="icon-button" aria-label="Tắt audio và về trang truyện" onClick={()=>{closeAudio();openStory(story)}}><X size={21}/></button></div><h1>{pageEpisode.title}</h1><a className="listening-story" href={storyPath(story)} onClick={e=>link(e,storyPath(story))}>{story.title}</a>
  {isCurrentPage?<><PlaybackControls playing={playing} buffering={buffering} clock={clock} getPosition={getPosition} duration={duration} onToggle={togglePlay} onSeek={seek} onSkip={next}/>{buffering&&<p className="player-status" role="status">Đang tải audio…</p>}{audioError&&<div className="audio-error" role="alert"><p>{audioError}</p><button className="text-button" onClick={recover}>Thử lại từ vị trí đã lưu</button></div>}</>:<div className="start-listening"><p>{pageEpisode.allowed&&pageEpisode.duration>0&&<><Clock size={16}/>{time(pageEpisode.duration)}</>}{data.progress.find((p:any)=>p.episode_id===pageEpisode.id)?.position>0?' · Đã có vị trí nghe được lưu':''}</p><button className="button large" onClick={()=>requestEpisode(pageEpisode,false)}>{pageEpisode.allowed?<Play size={19} fill="currentColor"/>:<Lock size={18}/>} {pageEpisode.allowed?'Bắt đầu nghe':'Xem quyền nghe'}</button></div>}{settings}
- <div className="listening-footer"><button className="text-button" onClick={()=>actions.report(story,pageEpisode)}><Flag size={15}/>Báo lỗi</button><button className="text-button" onClick={()=>document.getElementById('chapters')?.scrollIntoView({behavior:'smooth'})}><BookOpen size={16}/>Chọn tập</button><button className="text-button" onClick={()=>favorite(story)}><Heart size={16} fill={data.favorites.includes(story.id)?'currentColor':'none'}/>{data.favorites.includes(story.id)?'Đã yêu thích':'Yêu thích'}</button><button className="text-button" onClick={()=>copy(story)}><Copy size={15}/>Chia sẻ</button></div></div></section><div id="chapters">{episodeList(true)}</div></>:<>
+ <div className="listening-footer"><button className="text-button" onClick={()=>actions.report(story,pageEpisode)}><Flag size={15}/>Báo lỗi</button><button className="text-button" onClick={()=>document.getElementById('chapters')?.scrollIntoView({behavior:'smooth'})}><BookOpen size={16}/>Chọn tập</button><button className="text-button" onClick={()=>favorite(story)}><Heart size={16} fill={data.favorites.includes(story.id)?'currentColor':'none'}/>{data.favorites.includes(story.id)?'Đang theo dõi':'Theo dõi'}</button><button className="text-button" onClick={()=>copy(story)}><Copy size={15}/>Chia sẻ</button></div></div></section><div id="chapters">{episodeList(true)}</div></>:<>
  <Detail key={story.id} s={story} actions={actions} data={data}/>
  {story.demo===1&&<div className="notice"><Music2 size={17}/><p>Truyện minh họa giao diện. Các tập mẫu là âm thanh thư giãn tự tạo.</p></div>}
  <div className="tabs story-tabs" id="story-details" role="group" aria-label="Thông tin bộ truyện">
@@ -298,7 +308,7 @@ function AudioWorkspace(){
  <AccountCenter key={data.user.id} data={data} actions={actions} section={accountSection} reload={reload} notify={notify} logout={logout}
    onClose={()=>history.state?.fromApp?history.back():go('/')}
    onPasswordChanged={async()=>{closeAudio();await reload();setModal(null);go('/')}}/>
- :<div className="empty-state"><UserRound size={32}/><h1>Tài khoản</h1><p>Đăng nhập để xem thông tin cá nhân, truyện yêu thích và lịch sử nghe.</p><button className="button" onClick={()=>auth()}>Đăng nhập</button></div>:view==='admin'?isAdmin?<AdminStudio section={parts[2]||''} data={data} actions={actions} reload={reload} notify={notify} logout={logout} setModal={(m:any)=>{setError('');setModal(m)}}/>:<div className="empty-state"><ShieldCheck size={34}/><h1>Góc quản trị</h1><p>Đăng nhập tài khoản quản trị viên để quản lý thư viện.</p><button className="button" onClick={()=>auth()}>Đăng nhập</button></div>:<>
+ :<div className="empty-state"><UserRound size={32}/><h1>Tài khoản</h1><p>Đăng nhập để xem thông tin cá nhân, truyện theo dõi và lịch sử nghe.</p><button className="button" onClick={()=>auth()}>Đăng nhập</button></div>:view==='admin'?isAdmin?<AdminStudio section={parts[2]||''} data={data} actions={actions} reload={reload} notify={notify} logout={logout} setModal={(m:any)=>{setError('');setModal(m)}}/>:<div className="empty-state"><ShieldCheck size={34}/><h1>Góc quản trị</h1><p>Đăng nhập tài khoản quản trị viên để quản lý thư viện.</p><button className="button" onClick={()=>auth()}>Đăng nhập</button></div>:<>
  <RealmLibrary data={data} view={view} query={query} setQuery={setQuery} filters={filters} setFilters={setFilters} actions={actions}/>
  </>}
  {!studio&&<footer className="site-footer"><a href="/" className="footer-brand" onClick={e=>link(e,'/')}><Wordmark/></a>
@@ -315,12 +325,12 @@ function AudioWorkspace(){
  modal.type==='receipt'?<Receipt data={data} modal={modal} actions={actions} reload={reload}/>:
  modal.type==='policy'?<div className="cc-dialog"><h2>Chung Cực Giới</h2>
  <p>Thư viện truyện audio tiếng Việt. Bạn có thể nghe bản mẫu công khai và đăng nhập để nghe những tập được mở.</p>
- <h3>Quyền riêng tư</h3><p>Tài khoản lưu mục yêu thích, tiến độ và thông tin hỗ trợ. Tên hiển thị, ảnh đại diện, bình luận và số sao có thể được người xem truyện nhìn thấy. Trang dùng cookie phiên, lưu tùy chọn trên thiết bị và đếm lượt sử dụng. Quản trị viên có thể xem phiên nghe để hỗ trợ.</p>
+ <h3>Quyền riêng tư</h3><p>Tài khoản lưu mục theo dõi, tiến độ và thông tin hỗ trợ. Tên hiển thị, ảnh đại diện, bình luận và số sao có thể được người xem truyện nhìn thấy. Trang dùng cookie phiên, lưu tùy chọn trên thiết bị và đếm lượt sử dụng. Quản trị viên có thể xem phiên nghe để hỗ trợ.</p>
  <h3>Điều khoản và bản quyền</h3><p>Quyền nghe dành cho tài khoản được cấp. Hãy gửi tên truyện và thông tin liên hệ nếu bạn cần phản ánh về quyền phân phối.</p>
  <h3>Thanh toán và hoàn tiền</h3><p>{data.plan?.sandbox?'Chỉ dùng giao dịch mô phỏng trong Sandbox.':data.plan?.policy||refundPolicy}</p><button className="button" onClick={()=>actions.report()}>Liên hệ hỗ trợ</button></div>:
  modal.type==='owner-login'?<OwnerLogin challenge={modal.challenge} done={finishLogin} back={()=>auth('login',modal.next)}/>:
  modal.type==='recovery'?<Recovery issue={!!data.user} back={()=>data.user?setModal(view==='account'?null:{type:'account'}):auth('login',modal.next)} done={()=>{auth('login',modal.next);notify('Đã đổi mật khẩu. Hãy đăng nhập lại.')}}/>:
- modal.type==='auth'?<><div className="cc-auth-brand"><Wordmark/></div><h2>{authMode==='login'?'Chào mừng bạn trở lại':'Bắt đầu hành trình của bạn'}</h2><p className="modal-subtitle">Đăng nhập để lưu yêu thích, đồng bộ tiến độ và nghe nội dung được cấp quyền.</p><div className="tabs auth-tabs"><button className={authMode==='login'?'selected':''} onClick={()=>{setAuthMode('login');setError('')}}>Đăng nhập</button><button className={authMode==='register'?'selected':''} onClick={()=>{setAuthMode('register');setError('')}}>Đăng ký</button></div><form onSubmit={submitAuth}>{authMode==='register'&&<label>Email<input name="email" type="email" required autoComplete="email" autoCapitalize="none" spellCheck={false} onChange={()=>setError('')} onBlur={e=>{if(e.target.value)setError(emailError(e.target.value))}} maxLength={254} placeholder="ban@email.com"/></label>}<label>{authMode==='login'?'Tên tài khoản hoặc email':'Tên tài khoản'}<input name="username" required autoComplete="username" minLength={authMode==='register'?3:1} maxLength={authMode==='login'?254:32} placeholder={authMode==='login'?'Nhập tài khoản của bạn':'Chữ không dấu, số, dấu chấm hoặc gạch dưới'}/></label><label>Mật khẩu<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode==='login'?'current-password':'new-password'} placeholder="Tối thiểu 8 ký tự"/></label>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button full" type="submit" disabled={busy}>{busy?<Loader2 size={17} className="spin"/>:<ArrowRight size={17}/>} {busy&&authMode==='register'?'Đang kiểm tra email…':authMode==='login'?'Đăng nhập':'Tạo tài khoản'}</button></form>{authMode==='login'&&<GoogleLogin data={data} done={finishLogin}/>}<p className="form-hint">{authMode==='register'?'Mỗi email chỉ dùng cho một tài khoản. Bạn có thể nghe các tập mở sau khi đăng ký.':'Đăng nhập để mở các tập miễn phí và kiểm tra quyền nghe.'}</p>{authMode==='login'&&<button type="button" className="text-button" onClick={()=>setModal({type:'recovery',next:modal.next})}>Dùng mã dự phòng</button>}</>:
+ modal.type==='auth'?<><div className="cc-auth-brand"><Wordmark/></div><h2>{authMode==='login'?'Chào mừng bạn trở lại':'Bắt đầu hành trình của bạn'}</h2><p className="modal-subtitle">Đăng nhập để theo dõi truyện, đồng bộ tiến độ và nghe nội dung được cấp quyền.</p><div className="tabs auth-tabs"><button className={authMode==='login'?'selected':''} onClick={()=>{setAuthMode('login');setError('')}}>Đăng nhập</button><button className={authMode==='register'?'selected':''} onClick={()=>{setAuthMode('register');setError('')}}>Đăng ký</button></div><form onSubmit={submitAuth}>{authMode==='register'&&<label>Email<input name="email" type="email" required autoComplete="email" autoCapitalize="none" spellCheck={false} onChange={()=>setError('')} onBlur={e=>{if(e.target.value)setError(emailError(e.target.value))}} maxLength={254} placeholder="ban@email.com"/></label>}<label>{authMode==='login'?'Tên tài khoản hoặc email':'Tên tài khoản'}<input name="username" required autoComplete="username" minLength={authMode==='register'?3:1} maxLength={authMode==='login'?254:32} placeholder={authMode==='login'?'Nhập tài khoản của bạn':'Chữ không dấu, số, dấu chấm hoặc gạch dưới'}/></label><label>Mật khẩu<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode==='login'?'current-password':'new-password'} placeholder="Tối thiểu 8 ký tự"/></label>{error&&<p className="form-error" role="alert">{error}</p>}<button className="button full" type="submit" disabled={busy}>{busy?<Loader2 size={17} className="spin"/>:<ArrowRight size={17}/>} {busy&&authMode==='register'?'Đang kiểm tra email…':authMode==='login'?'Đăng nhập':'Tạo tài khoản'}</button></form>{authMode==='login'&&<GoogleLogin data={data} done={finishLogin}/>}<p className="form-hint">{authMode==='register'?'Mỗi email chỉ dùng cho một tài khoản. Bạn có thể nghe các tập mở sau khi đăng ký.':'Đăng nhập để mở các tập miễn phí và kiểm tra quyền nghe.'}</p>{authMode==='login'&&<button type="button" className="text-button" onClick={()=>setModal({type:'recovery',next:modal.next})}>Dùng mã dự phòng</button>}</>:
  modal.type==='resume'?<><span className="modal-logo"><History size={28}/></span><span className="eyebrow">TIẾP NỐI CÂU CHUYỆN</span><h2>Bạn muốn bắt đầu từ đâu?</h2><p className="modal-subtitle">{modal.episode.title}</p><div className="resume-position"><span>VỊ TRÍ ĐÃ LƯU</span><strong>{time(modal.progress.position)}</strong><small>trên tổng {time(modal.progress.duration)}</small></div><button className="button full" onClick={()=>{const m=modal;setModal(null);begin(m.episode,m.progress.position,true,false,true)}}><Play size={17} fill="currentColor"/>Nghe tiếp từ {time(modal.progress.position)}</button><button className="button secondary full" onClick={()=>{const e=modal.episode;setModal(null);begin(e,0)}}><History size={17}/>Nghe lại từ đầu</button></>:
  modal.type==='editEpisode'?<EpisodeEditor episode={modal.episode} reload={reload} onSave={()=>{setModal(null);notify('Đã sửa thông tin tập.')}}/>:
  modal.type==='downloadAudio'?isAdmin&&<AudioDownload selection={modal} busy={busy} setBusy={setBusy} onClose={()=>setModal(null)}/>:
@@ -339,7 +349,7 @@ function AudioWorkspace(){
   <span className="modal-logo danger"><Trash2 size={28}/></span>
   <h2>Xóa vĩnh viễn tài khoản?</h2>
   <p className="modal-subtitle account-id"><strong>{modal.person.username}</strong>{modal.person.email&&' · '+modal.person.email}</p>
-  <p>Hồ sơ, ảnh đại diện, quyền đã cấp, danh sách yêu thích và tiến độ nghe sẽ bị xóa khỏi hệ thống. <strong>Thao tác này không thể hoàn tác.</strong></p>
+  <p>Hồ sơ, ảnh đại diện, quyền đã cấp, danh sách theo dõi và tiến độ nghe sẽ bị xóa khỏi hệ thống. <strong>Thao tác này không thể hoàn tác.</strong></p>
   <p className="form-hint">Tên đăng nhập và email sẽ có thể dùng để tạo tài khoản mới.</p>
   {error&&<p className="form-error" role="alert">{error}</p>}
   <div className="button-row modal-actions">
@@ -351,7 +361,7 @@ function AudioWorkspace(){
   <span className="modal-logo danger"><Trash2 size={28}/></span>
   <h2>Bạn chắc chắn muốn xóa tài khoản?</h2>
   <p className="modal-subtitle account-id"><strong>{modal.person.username}</strong>{modal.person.email&&' · '+modal.person.email}</p>
-  <p>Tài khoản sẽ được chuyển vào Thùng Rác và đăng xuất trên mọi thiết bị. Quyền xem, quyền nghe, yêu thích và tiến độ vẫn được giữ lại.</p>
+  <p>Tài khoản sẽ được chuyển vào Thùng Rác và đăng xuất trên mọi thiết bị. Quyền xem, quyền nghe, theo dõi và tiến độ vẫn được giữ lại.</p>
   <p className="form-hint">Bạn có thể khôi phục tài khoản trong Thùng Rác của Góc quản trị.</p>
   <form onSubmit={trashUser}>
    {error&&<p className="form-error" role="alert">{error}</p>}

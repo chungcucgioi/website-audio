@@ -100,6 +100,18 @@ async function cleanMarkedFiles(chapter:boolean,storyId:string,ids:string[]){
   candidates.add(receipt.object_key);
   if(!receipt[completed]){try{await bucket.resumeMultipartUpload(receipt.object_key,receipt.upload_id).abort()}catch{}}
  }
+ await removeUnreferencedFiles(chapter,candidates);
+ await db.batch([
+  db.prepare(`DELETE FROM ${uploads} WHERE ${receiptScope}`).bind(storyId,idsJson,idsJson),
+  ...(chapter?[]:[db.prepare(`DELETE FROM story_events WHERE story_id=? AND episode_id IN ${selected}`).bind(storyId,idsJson)]),
+  db.prepare(`DELETE FROM ${table} WHERE ${marked}`).bind(storyId,idsJson)
+ ]);
+}
+
+// Completed upload receipts can point to previous audio versions. When a
+// whole story is purged, only references outside that story need protection.
+export async function removeUnreferencedFiles(chapter:boolean,candidates:Set<string>,purgingStory?:string){
+ const db=env.DB!,bucket=env.BUCKET!,table=chapter?'chapters':'episodes';
  // Keep bytes referenced by live or recoverable files, including merged audio.
  // Filter in D1 instead of downloading the whole catalogue for each batch.
  const keys=[...candidates].filter(k=>k&&!/^(demo|composite|drive):/.test(k));
@@ -107,17 +119,12 @@ async function cleanMarkedFiles(chapter:boolean,storyId:string,ids:string[]){
   const chunk=keys.slice(i,i+1000);
   const segmentRefs=chapter?'':`UNION SELECT json_extract(part.value,'$.object_key') AS object_key
     FROM episodes e, json_each(e.segments) part
-    WHERE e.deleted<>2 AND e.segments<>'[]' AND json_extract(part.value,'$.object_key') IN (SELECT value FROM candidates)`;
+    WHERE e.deleted<>2 AND (?2 IS NULL OR e.story_id<>?2) AND e.segments<>'[]' AND json_extract(part.value,'$.object_key') IN (SELECT value FROM candidates)`;
   const used=await db.prepare(`WITH candidates AS (SELECT value FROM json_each(?))
-    SELECT object_key FROM ${table} WHERE deleted<>2 AND object_key IN (SELECT value FROM candidates)
-    ${segmentRefs}`).bind(JSON.stringify(chunk)).all<{object_key:string}>();
+    SELECT object_key FROM ${table} WHERE deleted<>2 AND (?2 IS NULL OR story_id<>?2) AND object_key IN (SELECT value FROM candidates)
+    ${segmentRefs}`).bind(JSON.stringify(chunk),purgingStory??null).all<{object_key:string}>();
   const retained=new Set(used.results.map(r=>r.object_key));
   const unused=chunk.filter(k=>!retained.has(k));
   if(unused.length)await bucket.delete(unused);
  }
- await db.batch([
-  db.prepare(`DELETE FROM ${uploads} WHERE ${receiptScope}`).bind(storyId,idsJson,idsJson),
-  ...(chapter?[]:[db.prepare(`DELETE FROM story_events WHERE story_id=? AND episode_id IN ${selected}`).bind(storyId,idsJson)]),
-  db.prepare(`DELETE FROM ${table} WHERE ${marked}`).bind(storyId,idsJson)
- ]);
 }
