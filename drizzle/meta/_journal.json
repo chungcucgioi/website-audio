@@ -169,6 +169,13 @@
       "when": 1798203100055,
       "tag": "0023_owner_security",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1798279088999,
+      "tag": "0024_audio_activity",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,7 @@ import {storyPath} from './shared';
 // Keep the audio shelf independent of story edits and written chapters.
 export function audioUpdatedAt(list:any[]){
   return list.reduce((time,e)=>e.deleted || e.published===0 || e.published===false
-    ? time : Math.max(time,e.created||0,e.updated||0),0);
+    ? time : Math.max(time,e.audio_activity??e.created??0),0);
 }
 
 export function lastUpdate(s:any,list:any[]){

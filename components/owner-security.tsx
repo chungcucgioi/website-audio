@@ -143,12 +143,15 @@ export function OwnerSecurity(){
 export function useOwnerActivity(enabled:boolean,notify:(message:string)=>void){
   useEffect(()=>{
     if(!enabled||typeof window==='undefined'||!window.addEventListener)return;
-    let sent=Date.now(),active=sent,live=true,previous='';
+    let sent=0,live=true,previous='';
     const touch=()=>{
-      active=Date.now();
+      const active=Date.now();
       if(active-sent<30000)return;
       sent=active;
-      send('touch').catch(e=>{if(live&&e.status===401)window.location.reload()});
+      send('touch').catch(e=>{
+        if(sent===active)sent=0;
+        if(live&&e.status===401)window.location.reload();
+      });
     };
     const check=async()=>{
       if(!live||document.visibilityState==='hidden')return;
@@ -161,11 +164,11 @@ export function useOwnerActivity(enabled:boolean,notify:(message:string)=>void){
         }
       }catch(e:any){if(live&&e.status===401)window.location.reload()}
     };
-    const events=['pointerdown','keydown','scroll','touchstart'];
-    events.forEach(name=>window.addEventListener(name,touch,{passive:true}));
+    const events=['pointerdown','keydown','scroll','touchstart','input','wheel'];
+    events.forEach(name=>window.addEventListener(name,touch,{passive:true,capture:true}));
     document.addEventListener('visibilitychange',check);
     const timer=setInterval(check,60000);void check();
     return ()=>{live=false;clearInterval(timer);document.removeEventListener('visibilitychange',check);
-      events.forEach(name=>window.removeEventListener(name,touch))}
+      events.forEach(name=>window.removeEventListener(name,touch,true))}
   },[enabled]);
 }

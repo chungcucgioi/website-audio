@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, real, primaryKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { sqliteTable, text, integer, real, primaryKey, foreignKey, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
 export const users = sqliteTable('users', {attention:integer('attention').notNull().default(0),archivedAt:integer('archived_at'),id:text('id').primaryKey(),username:text('username').notNull().unique(),email:text('email').unique(),password:text('password').notNull(),role:text('role').notNull().default('user'),allAccess:integer('all_access').notNull().default(0),googleSub:text('google_sub').unique(),passwordSet:integer('password_set').notNull().default(1),fullName:text('full_name').notNull().default(''),phone:text('phone').notNull().default(''),avatarUrl:text('avatar_url'),avatarKey:text('avatar_key'),updated:integer('updated').notNull().default(0),created:integer('created').notNull()},t=>[uniqueIndex('single_owner').on(t.role).where(sql`${t.role} = 'admin'`)]);
 export const sessions = sqliteTable('sessions',{
  deviceId:text('device_id'),device:text('device'),ip:text('ip'),
@@ -12,6 +12,7 @@ export const stories=sqliteTable('stories',{
  status:text('status').notNull().default('ongoing'), writer:text('writer'), narrator:text('narrator'), synopsis:text('synopsis'),
  sampleKey:text('sample_key'),sampleDuration:real('sample_duration'),id:text('id').primaryKey(),title:text('title').notNull(),author:text('author').notNull(),description:text('description').notNull(),genre:text('genre').notNull(),color:text('color').notNull(),art:integer('art').notNull().default(0),demo:integer('demo').notNull().default(0),archived:integer('archived').notNull().default(0),coverKey:text('cover_key'),coverUrl:text('cover_url'),visibility:text('visibility').notNull().default('public'),realms:text('realms').notNull().default(''),episodeSort:text('episode_sort').notNull().default('number'),updated:integer('updated').notNull().default(0),created:integer('created').notNull()},t=>[index('stories_catalog').on(t.archived,t.visibility,t.created)]);
 export const episodes=sqliteTable('episodes',{
+ audioActivity:integer('audio_activity').notNull().default(0),
  onYoutube:integer('on_youtube').notNull().default(0),published:integer('published').notNull().default(1),vip:integer('vip').notNull().default(0),id:text('id').primaryKey(),storyId:text('story_id').notNull().references(()=>stories.id,{onDelete:'cascade'}),title:text('title').notNull(),number:integer('number').notNull(),objectKey:text('object_key').notNull(),isPublic:integer('is_public').notNull().default(0),deleted:integer('deleted').notNull().default(0),manualOrder:integer('manual_order').notNull().default(0),integrityVerified:integer('integrity_verified').notNull().default(0),mediaVersion:integer('media_version').notNull().default(1),segments:text('segments').notNull().default('[]'),updated:integer('updated').notNull().default(0),duration:real('duration').notNull().default(0),bytes:integer('bytes').notNull(),mime:text('mime').notNull(),created:integer('created').notNull()},t=>[uniqueIndex('story_number').on(t.storyId,t.number).where(sql`${t.deleted} = 0`),index('episodes_story_created').on(t.storyId,t.created),index('episodes_story_manual').on(t.storyId,t.manualOrder)]);
 export const grants=sqliteTable('grants',{id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),storyId:text('story_id').notNull().references(()=>stories.id,{onDelete:'cascade'}),episodeId:text('episode_id').references(()=>episodes.id,{onDelete:'cascade'})},t=>[index('grants_lookup').on(t.userId,t.storyId,t.episodeId)]);
 export const progress=sqliteTable('progress',{playbackEpoch:integer('playback_epoch').notNull().default(0),sequence:integer('sequence').notNull().default(0),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),episodeId:text('episode_id').notNull().references(()=>episodes.id,{onDelete:'cascade'}),position:real('position').notNull(),duration:real('duration').notNull(),updated:integer('updated').notNull()},t=>[primaryKey({columns:[t.userId,t.episodeId]}),index('progress_recent').on(t.userId,t.updated)]);
@@ -25,7 +26,7 @@ export const viewWindows=sqliteTable('story_view_windows',{
  storyId:text('story_id').notNull().references(()=>stories.id,{onDelete:'cascade'}),
  viewer:text('viewer').notNull(),seen:integer('seen').notNull()
 },t=>[primaryKey({columns:[t.storyId,t.viewer]}),index('view_window_time').on(t.seen)]);
-export const uploads=sqliteTable('uploads',{id:text('id').primaryKey(),storyId:text('story_id').notNull().references(()=>stories.id,{onDelete:'cascade'}),title:text('title').notNull(),number:integer('number').notNull(),objectKey:text('object_key').notNull(),uploadId:text('upload_id').notNull(),mime:text('mime').notNull(),size:integer('size').notNull(),fingerprint:text('fingerprint'),replaceEpisodeId:text('replace_episode_id'),completedEpisodeId:text('completed_episode_id'),duration:real('duration').notNull().default(0),created:integer('created').notNull()},t=>[uniqueIndex('active_upload_number').on(t.storyId,t.number).where(sql`${t.completedEpisodeId} IS NULL`)]);
+export const uploads=sqliteTable('uploads',{id:text('id').primaryKey(),storyId:text('story_id').notNull().references(()=>stories.id,{onDelete:'cascade'}),title:text('title').notNull(),number:integer('number').notNull(),objectKey:text('object_key').notNull(),uploadId:text('upload_id').notNull(),mime:text('mime').notNull(),size:integer('size').notNull(),fingerprint:text('fingerprint'),replaceEpisodeId:text('replace_episode_id'),replaceUpdated:integer('replace_updated'),replaceVersion:integer('replace_version'),completedEpisodeId:text('completed_episode_id'),duration:real('duration').notNull().default(0),created:integer('created').notNull()},t=>[uniqueIndex('active_upload_number').on(t.storyId,t.number).where(sql`${t.completedEpisodeId} IS NULL`)]);
 
 export const genres=sqliteTable('genres',{key:text('key').primaryKey(),name:text('name').notNull()});
 
@@ -120,3 +121,12 @@ export const ownerEvents=sqliteTable('owner_events',{
  id:text('id').primaryKey(),userId:text('user_id').notNull().references(()=>users.id,{onDelete:'cascade'}),
  label:text('label').notNull(),device:text('device').notNull(),ip:text('ip').notNull(),created:integer('created').notNull()
 },t=>[index('owner_events_recent').on(t.userId,t.created)]);
+
+export const publicationRecipients=sqliteTable('publication_recipients',{
+ userId:text('user_id').notNull(),storyId:text('story_id').notNull(),
+ eventId:text('event_id').notNull().references(()=>storyEvents.id,{onDelete:'cascade'})
+},t=>[
+ primaryKey({columns:[t.userId,t.eventId]}),
+ foreignKey({columns:[t.userId,t.storyId],foreignColumns:[favorites.userId,favorites.storyId]}).onDelete('cascade'),
+ index('publication_event').on(t.eventId)
+]);

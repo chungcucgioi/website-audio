@@ -73,7 +73,7 @@ export function useAudioEngine(options:Options){
   notify('Đã đưa âm lượng về 100%.');
  }
 
- function warmNext(){const c=currentRef.current,a=audio.current;if(!c?.segments?.length||!wantPlay.current||!a||!Number.isFinite(a.duration)||(a.duration-a.currentTime)/Math.max(1,a.playbackRate)>20||segmentIndex.current>=c.segments.length-1)return;const url='/api/media/'+encodeURIComponent(c.id)+'?segment='+(segmentIndex.current+1);if(warmed.current===url)return;warmed.current=url;warmAbort.current?.abort();const controller=new AbortController();warmAbort.current=controller;fetch(url,{headers:{Range:'bytes=0-'},signal:controller.signal}).then(r=>r.body?.cancel()).catch(()=>{})}
+ function warmNext(){const c=currentRef.current,a=audio.current;if(!c?.segments?.length||!wantPlay.current||!a||!Number.isFinite(a.duration)||(a.duration-a.currentTime)/Math.max(1,a.playbackRate)>20||segmentIndex.current>=c.segments.length-1)return;const url='/api/media/'+encodeURIComponent(c.id)+'?v='+c.media_version+'&segment='+(segmentIndex.current+1);if(warmed.current===url)return;warmed.current=url;warmAbort.current?.abort();const controller=new AbortController();warmAbort.current=controller;fetch(url,{headers:{Range:'bytes=0-'},signal:controller.signal}).then(r=>r.body?.cancel()).catch(()=>{})}
  function clearStall(){if(stall.current)clearTimeout(stall.current);stall.current=null}
  async function play(userInitiated=false){
   if(checkTimer()||!audio.current||!currentRef.current)return;
@@ -90,14 +90,14 @@ export function useAudioEngine(options:Options){
   }catch(e:any){if(intent!==playIntent.current||e.name==='AbortError')return;wantPlay.current=false;setBuffering(false);setPlaying(false);setAudioError(e.name==='NotAllowedError'?'Phiên nghe đã khôi phục. Nhấn phát để trình duyệt cho phép âm thanh.':e.message||'Chưa phát được audio. Nhấn thử lại để tiếp tục.');active()}
  }
 
- function loadSegment(index:number,localPosition:number,autoplay:boolean){if(checkTimer())autoplay=false;const a=audio.current!,c=currentRef.current;if(!c)return;clearStall();generation.current++;warmAbort.current?.abort();switching.current=true;output.current?.reset();a.pause();segmentIndex.current=index;pendingSeek.current=Math.max(0,localPosition);setBuffering(autoplay);a.src='/api/media/'+encodeURIComponent(c.id)+(c.segments?.length?'?segment='+index:'');a.preload=autoplay?'auto':'metadata';a.defaultPlaybackRate=speedRef.current;a.playbackRate=speedRef.current;a.load();switching.current=false;wantPlay.current=autoplay;if(autoplay)play();else setPlaying(false)}
+ function loadSegment(index:number,localPosition:number,autoplay:boolean){if(checkTimer())autoplay=false;const a=audio.current!,c=currentRef.current;if(!c)return;clearStall();generation.current++;warmAbort.current?.abort();switching.current=true;output.current?.reset();a.pause();segmentIndex.current=index;pendingSeek.current=Math.max(0,localPosition);setBuffering(autoplay);a.src='/api/media/'+encodeURIComponent(c.id)+'?v='+c.media_version+(c.segments?.length?'&segment='+index:'');a.preload=autoplay?'auto':'metadata';a.defaultPlaybackRate=speedRef.current;a.playbackRate=speedRef.current;a.load();switching.current=false;wantPlay.current=autoplay;if(autoplay)play();else setPlaying(false)}
  function locate(pos:number){let index=0,remaining=Math.max(0,pos);while(index<segmentDurations.current.length-1&&remaining>=segmentDurations.current[index]){remaining-=segmentDurations.current[index];index++}return {index,remaining}}
  async function begin(e:any,from=0,autoplay=true,isRestore=false,resumeLatest=false,claimOwnership=true){
   const listener=opts.current.getData().user?.id;
   e=opts.current.getData().episodes.find((episode:any)=>episode.id===e?.id);
   if(!listener||!e?.allowed){notify('Vui lòng đăng nhập và có quyền nghe trước khi phát audio.');return}
   const intent=++playIntent.current;if(autoplay)activate();
-  if(autoplay){setBuffering(true);try{await saveProgress(true);const saved=await acquire(e,resumeLatest,claimOwnership);if(intent!==playIntent.current)return;if(saved&&saved.media_version===e.media_version)from=resumePosition(saved.position)}catch(err:any){if(intent===playIntent.current){setBuffering(false);setAudioError(err.message);notify(err.message)}return}}
+  if(autoplay){setBuffering(true);try{if(!isRestore)await saveProgress(true);const saved=await acquire(e,resumeLatest,claimOwnership);if(intent!==playIntent.current)return;if(saved&&saved.media_version===e.media_version)from=resumePosition(saved.position)}catch(err:any){if(intent===playIntent.current){setBuffering(false);setAudioError(err.message);notify(err.message)}return}}
   if(!isRestore&&!autoplay)await saveProgress(true);
   if(intent!==playIntent.current)return;
   const fresh=opts.current.getData().episodes.find((episode:any)=>episode.id===e.id);
@@ -217,14 +217,16 @@ export function useAudioEngine(options:Options){
     restoredEpoch.current=saved.epoch;
     const deadline=Number(saved.timerDeadline),expired=Number.isFinite(deadline)&&deadline>0&&deadline<=Date.now();
     if(Number.isFinite(deadline)&&deadline>Date.now()&&deadline<=Date.now()+180*60000){deadlineRef.current=deadline;timerMinutesRef.current=Number(saved.timerMinutes)||Math.ceil((deadline-Date.now())/60000);setTimerMinutes(timerMinutesRef.current);setTimerDeadline(deadline);setTimerRemaining(Math.ceil((deadline-Date.now())/1000))}
-    const from=saved.mediaVersion!==ep.media_version?0:Math.max(0,saved.position);
+    const from=Math.min(ep.duration||Infinity,Math.max(0,saved.position));
     await begin(ep,from,false,true);
     if(expired)notify('Đã dừng audio theo hẹn giờ.');
    }catch{/* Failed verification must never recreate a potentially foreign player. */}
   })();
   return()=>{cancelled=true};
  },[options.loading,options.data.user?.id]);
- useEffect(()=>{const c=currentRef.current;if(!c||options.loading)return;const fresh=options.data.episodes.find((e:any)=>e.id===c.id);if(!options.data.user||activeKeyRef.current!==options.data.user.id||!fresh||!fresh.allowed){closeAudio();notify(!fresh?'Tập đang nghe đã được ẩn khỏi thư viện.':'Quyền nghe tập này vừa thay đổi.');return}if(fresh.media_version!==c.media_version){const desired=wantPlay.current;begin(fresh,0,desired,true,false,false);notify('Audio của tập đã được cập nhật. Đang dùng bản mới.')}else{currentRef.current=fresh;setCurrent(fresh)}},[options.data.revision,options.data.user?.id]);
+ useEffect(()=>{const c=currentRef.current;if(!c||options.loading)return;const fresh=options.data.episodes.find((e:any)=>e.id===c.id);if(!options.data.user||activeKeyRef.current!==options.data.user.id||!fresh||!fresh.allowed){closeAudio();notify(!fresh?'Tập đang nghe đã được ẩn khỏi thư viện.':'Quyền nghe tập này vừa thay đổi.');return}if(fresh.media_version!==c.media_version){const desired=wantPlay.current;
+  const offset=Math.min(actual(),fresh.duration||0);
+  begin(fresh,offset,desired,true,false,false);notify('Audio của tập đã được cập nhật. Đang dùng bản mới.')}else{currentRef.current=fresh;setCurrent(fresh)}},[options.data.revision,options.data.user?.id,options.data.episodes]);
  useEffect(()=>{speedRef.current=speed;if(audio.current){audio.current.defaultPlaybackRate=speed;audio.current.playbackRate=speed;preserveVoicePitch(audio.current)}storePreference('nghe-speed-v2',String(speed))},[speed]);
  useEffect(()=>{volumeRef.current=volume;applyVolume();storePreference('nghe-volume-v3',String(Math.min(1,volume)))},[volume]);
  useEffect(()=>{autoRef.current=autoNext;storePreference('nghe-auto',String(autoNext))},[autoNext]);

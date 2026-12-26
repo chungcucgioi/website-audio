@@ -67,14 +67,8 @@ async function bulkAudio(req:Request,ctx:any,access:'unlock'|'lock'|null){
   // Access changes preserve publication, story visibility and individual grants.
   const changes=unlock?'is_public=1':lock?'is_public=0':'deleted=1';
   const now=Date.now();
-  // D1 executes the two statements in the same transaction.
-  const [,changed]=await db.batch([
-   db.prepare(`${eligible} INSERT INTO story_events(id,story_id,episode_id,kind,title,dedupe,created)
-    SELECT lower(hex(randomblob(16))),story_id,id,?,title,?||id,? FROM eligible WHERE ${guard}`)
-    .bind(snapshot,storyId,access?'updated':'removed',(access?access+':':'delete:')+crypto.randomUUID()+':',now,targets.length),
-   db.prepare(`${eligible} UPDATE episodes SET ${changes},updated=? ${where}`)
-    .bind(snapshot,storyId,now,targets.length)
-  ]);
+  const changed=await db.prepare(`${eligible} UPDATE episodes SET ${changes},updated=max(updated+1,?) ${where}`)
+    .bind(snapshot,storyId,now,targets.length).run();
   if(changed.meta.changes!==targets.length)conflict();
  }else{
   const marked=await db.prepare(`${eligible} UPDATE episodes SET deleted=2 ${where} RETURNING id`)

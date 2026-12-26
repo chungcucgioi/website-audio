@@ -53,7 +53,7 @@ function describeGroup(data:any,s:any,group:any[],progress:any){
   const ep=next||latest||list.find(e=>e.allowed)||list.find(e=>e.is_public)||list.find(hasOffer)||list[0];
   const resume=latest&&!complete?progress:null;
   const action=trial?'Nghe thử':resume?'Nghe tiếp tập '+ep.number:next?.allowed?'Nghe tập '+next.number:complete&&!next?'Nghe lại':ep?.allowed?'Nghe ngay':ep?.is_public?'Đăng nhập để nghe':hasOffer(ep)?'Xem gói hội viên':ep?'Xem quyền nghe':'Chưa có tập';
-  const updated=list.reduce((n,e)=>Math.max(n,e.created||0),0);
+  const updated=list.reduce((n,e)=>e.published===0?n:Math.max(n,e.audio_activity??e.created??0),0);
   return {list,updated,views:s.view_count||0,audioUpdated:audioUpdatedAt(list),changed:lastUpdate(s,list),ep,action,trial,resume,complete,progress};
 }
 function Meta({d,showDate=false}:any){

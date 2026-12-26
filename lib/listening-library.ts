@@ -1,3 +1,4 @@
+import {publicationStatements} from './story-notifications';
 import { env } from 'cloudflare:workers';
 import { byteRange } from './media-stream';
 import { episodeParts } from './audio-utils';
@@ -67,7 +68,15 @@ export async function libraryRoute(req:Request,ctx:any){
     if(typeof b.published!=='boolean')fail('Kiểm tra chế độ phát hành.');
     const e=await episode(id);
     if(e.published===+b.published)return json({ok:true});
-    await commitCatalogChange([db.prepare('UPDATE episodes SET published=?,updated=max(updated+1,?) WHERE id=? AND deleted=0').bind(+b.published,Date.now(),id)]);
+    const now=Date.now();
+    const [changed]=await commitCatalogChange([
+      db.prepare(`UPDATE episodes SET published=?,updated=max(updated+1,?)
+        WHERE id=? AND deleted=0 AND updated=? AND media_version=?
+        AND EXISTS(SELECT 1 FROM stories WHERE id=episodes.story_id AND archived=0)`)
+        .bind(+b.published,now,id,e.updated,e.media_version),
+      ...(b.published?publicationStatements(id,now):[])
+    ]);
+    if(!changed.meta.changes)fail('Tập đã thay đổi. Hãy tải lại danh sách.',409);
     return json({ok:true});
   }
   if(type==='samples')fail('Chức năng quản lý nghe thử đã dừng.',410);

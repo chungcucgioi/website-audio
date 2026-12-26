@@ -38,6 +38,7 @@ import {Avatar} from './image-input';
 import {useAudioEngine} from '../hooks/use-audio-engine';
 import {useCatalogSync} from '../hooks/use-catalog-sync';
 import {safeDecode,pauseUploads} from '../lib/client-safety';
+import {requestJSON} from '../lib/request-json';
 import AppErrorBoundary from './app-error-boundary';
 import {resumePosition} from '../lib/audio-utils';
 import {MiniProgress,MiniTime,PlaybackControls,PlayerSettings} from './player-controls';
@@ -76,6 +77,27 @@ function AudioWorkspace(){
  const {current,currentRef,playing,buffering,clock,getPosition,duration,speed,setSpeed,volume,setVolume,timer,countdown,setTimer,autoNext,setAutoNext,audioError,outputState,resetQuality,begin,play,togglePlay,seek,next,recover,closeAudio,saveProgress}=engine;
  usePlayerShortcuts({enabled:!!current&&!!data.user&&!modal&&!route.includes('/doc/'),toggle:togglePlay,seek,getPosition,duration});
  useCatalogSync(dataRef,reload);
+ useEffect(()=>{
+   if(!data.renewAfter||!data.user||data.user.role==='admin')return;
+   let stopped=false,timer:ReturnType<typeof setTimeout>;
+   async function renew(){
+     if(stopped)return;
+     const delay=data.renewAfter-Date.now();
+     if(delay>0){timer=setTimeout(renew,Math.min(delay,dayMs));return}
+     // A failed refresh is not logout. Only /state can change account identity.
+     try{
+       await requestJSON('/api/auth/renew',{method:'POST'});
+       if(!stopped)await reload(true);
+     }catch(e:any){
+       if(!stopped&&e.status===401)await reload(true).catch(()=>{});
+     }
+     if(!stopped)timer=setTimeout(renew,60000);
+   }
+   const dayMs=86400000;
+   void renew();
+   return ()=>{stopped=true;clearTimeout(timer)};
+ },[data.renewAfter,data.user?.id]);
+
  useEffect(()=>{setRoute(location.pathname);const params=new URLSearchParams(location.search),old=params.get('story'),invoice=params.get('order'),status=params.get('status');
  if(status&&['completed','ongoing','recent','picks','popular'].includes(status))setFilters(f=>({...f,status}));
  reload().then((d:any)=>{
@@ -187,7 +209,15 @@ function AudioWorkspace(){
    const checkExpiry=()=>{
     const left=(data.membership?.end||data.vipUntil)-Date.now();
     if(left>0)timer=setTimeout(checkExpiry,Math.min(left+100,2000000000));
-    else void reload(true).catch(()=>{timer=setTimeout(checkExpiry,30000)});
+    else {
+      const d=dataRef.current;
+      if(d.user?.id!==data.user?.id)return;
+      if(d.vipUntil&&d.vipUntil<=Date.now()){
+        syncData({...d,vipUntil:0,membership:null,episodes:d.episodes.map((e:any)=>
+          e.allowedUntil&&e.allowedUntil<=Date.now()?{...e,allowed:false}:e)});
+      }
+      void reload(true).catch(()=>{timer=setTimeout(checkExpiry,30000)});
+    }
    };
    checkExpiry();
    return ()=>clearTimeout(timer);
