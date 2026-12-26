@@ -40,22 +40,23 @@ Biểu tượng trang sách, núi và trăng vàng đi cùng tên **Chung Cực 
 ## Donate trên trang truyện
 
 - Nhấn **Donate** để quét hoặc tải QR ủng hộ. Nhấn **Đóng**, bấm bên ngoài hộp hoặc dùng phím Escape để quay lại truyện.
-- Ảnh QR mới nhất đã lưu ở **Hội viên và đối soát** cũng được hiển thị công khai trong Donate, kể cả khi tạm ngừng bán VIP. Chỉ sử dụng ảnh QR tĩnh dành cho người nhận công khai. Khi gỡ ảnh và lưu, hộp Donate báo chưa có mã.
+- Donate chỉ hiển thị ảnh ủng hộ đã lưu từ trước. Khi thay đổi thông tin người nhận, ảnh cũ sẽ ngừng hiển thị. Chức năng tải ảnh QR lên đã được gỡ.
 - Donate không tạo đơn hoặc cấp VIP. Để đăng ký hay gia hạn, hãy dùng **Hội viên** và chuyển đúng nội dung của đơn.
 
-## Mở bán VIP bằng chuyển khoản
+## Mở bán hội viên qua SePay
 
-1. Vào **Hội viên và đối soát** (`/quan-tri/hoi-vien`) bằng tài khoản quản trị. Mở **Gói VIP và thanh toán QR**. Ba gói ban đầu chỉ là bản giới thiệu, chưa nhận tiền. Chỉnh tên, giá VND, số ngày, quyền lợi và bật hiển thị cho từng gói cần bán. Mỗi dòng là một quyền lợi. Nội dung mô tả không tự thay đổi quyền truy cập. Các gói dùng chung phạm vi nghe, khác thời hạn và giá.
-2. Cần có ít nhất một tập audio đang khóa đã phát hành trong truyện công khai. Hội viên nghe được mọi tập đã phát hành ở các truyện họ có quyền xem. Truyện riêng vẫn cần cấp quyền xem.
-3. Nhập ngân hàng, tên chủ tài khoản và số tài khoản. Tải ảnh QR tĩnh không có sẵn số tiền hay nội dung, định dạng PNG, JPG hoặc WebP tối đa 2 MB. Quét thử, đối chiếu người nhận và tài khoản trên ứng dụng ngân hàng. Hệ thống kiểm tra định dạng ảnh, không giải mã để xác minh chủ tài khoản. Đổi ngân hàng hoặc số tài khoản cần đổi QR. Có thể lưu khi chưa mở bán.
-4. Khi sẵn sàng, chọn **Mở bán và nhận chuyển khoản thật**, đánh dấu đã kiểm tra, ghi lý do và xác nhận. Tắt mở bán để ngừng nhận đơn mới. Đơn đã tạo giữ giá, quyền lợi, thời hạn, QR và tài khoản ban đầu. Khi đổi tài khoản, tiếp tục kiểm tra tài khoản cũ cho tới khi đối soát xong.
-5. Người nghe chọn **Đăng ký gói** hoặc **Gia hạn gói**, xác nhận gói rồi xem mã đơn và QR. Hạn thanh toán là 15 phút. Với QR tĩnh cần nhập đúng số tiền và dùng mã đơn làm nội dung. QR lưu trên máy vẫn có thể chuyển tiền sau khi hết hạn. Khi đã chuyển, không hủy hoặc thanh toán lần hai.
-6. Mặc định quản trị viên kiểm tra sao kê. Tìm mã đơn trong **Giao dịch và biên nhận**, kiểm tra tài khoản, nội dung và tiền thực nhận, nhập mã giao dịch ngân hàng, số tiền và ghi chú. Chỉ duyệt sau khi đã xác nhận tiền về. Không dựa vào ảnh chụp giao dịch. Đơn hủy hoặc hết hạn nhưng thực nhận tiền vẫn cần đối soát. Ghi nhận hoàn tiền chỉ cập nhật sổ nội bộ và thu hồi phần quyền chưa dùng, phải hoàn tiền qua ngân hàng riêng.
+1. Liên kết tài khoản ngân hàng với SePay. Vào **Góc quản trị → Hội viên → Gói hội viên và thanh toán SePay** trên tên miền HTTPS chính thức. Sao chép URL trong khung **Webhook SePay**.
+2. Tạo [webhook tiền vào](https://developer.sepay.vn/vi/sepay-webhooks/tich-hop-webhook) bằng POST JSON tại `/api/payments/bank/webhook`. Chọn đúng tài khoản và [HMAC-SHA256](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc). Cho phép gửi giao dịch chứa mã đơn dạng `CCG` nối với 20 ký tự từ 0–9 và A–F. Không yêu cầu cookie hoặc đăng nhập ở URL này.
+3. Trong Cloudflare, mở Worker đang chạy website. Vào **Settings → Variables and Secrets**, thêm biến loại **Secret** tên `SEPAY_BANK_WEBHOOK_SECRET` với cùng khóa ký, tối thiểu 24 ký tự. Không dùng lại khóa thử, đưa khóa lên Git, gửi qua chat hay lưu vào biểu mẫu website. Áp dụng thay đổi rồi tải lại trang quản trị.
+4. Kiểm tra trên môi trường thử riêng trước khi nhận tiền thật. Gửi sự kiện thử có chữ ký, kiểm tra phản hồi và nhật ký SePay. Trạng thái **Đã có khóa ký** chỉ cho biết máy chủ đã nhận cấu hình. Kiểm tra cả luồng tạo đơn, nhận biên nhận, gia hạn và gửi lại cùng sự kiện.
+5. Nhập ngân hàng khớp trường `gateway` của SePay, số tài khoản khớp `accountNumber` (giữ cả số 0 ở đầu), tên chủ tài khoản, giá và thời hạn. Chỉ khi có tập khóa đã phát hành trong truyện công khai mới có thể nhận đơn. Đánh dấu xác nhận, chọn **Mở bán qua SePay**, ghi lý do và lưu.
+6. Người nghe chọn gói và xác nhận để nhận mã VietQR có sẵn số tiền và mã đơn. Website gửi ngân hàng, số tài khoản nhận, số tiền và mã đơn đến `vietqr.app` để tạo mã. Không gửi tên người nghe hay mã ưu đãi. Hãy kiểm tra tên người nhận trong ứng dụng ngân hàng trước khi chuyển. Mỗi đơn có hiệu lực 15 phút.
+7. Trang thanh toán kiểm tra trạng thái sau mỗi 5 giây khi đang hiển thị. Chỉ giao dịch tiền vào được ký hợp lệ và khớp đơn mới tự kích hoạt hoặc gia hạn. Không có nút duyệt tiền thủ công. Nếu đã chuyển mà chưa có biên nhận, giữ mã đơn, liên hệ hỗ trợ và tránh chuyển lần nữa.
 
-### Tự động xác nhận chuyển khoản qua SePay
+### Khi nâng cấp
 
-- Thử trên dự án và tài khoản thử tách biệt. Kết nối tài khoản nhận tiền ở SePay. Cấu hình [webhook tiền vào](https://developer.sepay.vn/vi/sepay-webhooks/tich-hop-webhook) gửi POST HTTPS đến `/api/payments/bank/webhook` trên đúng tên miền, dùng [HMAC-SHA256](https://developer.sepay.vn/vi/sepay-webhooks/xac-thuc). Kiểm tra đường dẫn nhận được yêu cầu từ máy chủ bên ngoài mà không cần phiên đăng nhập. Tên ngân hàng nhập trong quản trị phải khớp trường `gateway`.
-- Đặt khóa ký ở biến bí mật máy chủ `SEPAY_BANK_WEBHOOK_SECRET`, tối thiểu 24 ký tự. Tách khóa thử, khóa thật và khóa của các dịch vụ khác. Không gửi khóa qua chat, mã nguồn hoặc biểu mẫu quản trị. Chỉ bật **Tự xác nhận qua SePay** sau khi đã kiểm tra tích hợp. Nếu môi trường chưa hỗ trợ đặt khóa hoặc webhook, dùng chế độ duyệt sao kê.
+- Quyền hội viên và biên nhận hiện có được giữ nguyên. Cấu hình từng dùng QR tĩnh hoặc duyệt thủ công phải chuyển sang SePay trước khi mở bán lại. Kiểm tra các đơn đang chờ và sao kê trước khi đổi cấu hình. Tắt nhận đơn mới không hủy các đơn SePay đã tạo còn hạn.
+- Đơn chưa xác nhận, giao dịch sai hoặc thiếu webhook không tự cấp quyền. Sau khi kiểm tra sự cố kết nối, có thể dùng tính năng gửi lại của SePay cho giao dịch hợp lệ khi đơn còn hạn. Kiểm tra các trường hợp đã quá hạn với ngân hàng và xử lý hoàn trả bên ngoài nếu cần.
 - Máy chủ xác minh chữ ký, thời điểm ký trong vòng 5 phút, chiều tiền vào, ngân hàng, tài khoản, đúng số tiền, mã đơn duy nhất và thời hạn. Mỗi mã giao dịch chỉ được cấp quyền một lần. Kỳ mới nối tiếp kỳ đang còn hiệu lực. Nút kiểm tra trạng thái chỉ đọc kết quả máy chủ.
 - Kiểm tra **Sự kiện nhận tiền và sai lệch** cùng sao kê hằng ngày, gồm tiền không rõ mã đơn, thanh toán trùng, giao dịch đến muộn, webhook lỗi và đơn cần đối soát. Đầu nhận chuyển khoản chưa có tác vụ tự kéo sao kê bù sự kiện thiếu. Đối chiếu cả những dòng sao kê mà SePay chưa gửi thông báo.
 
@@ -65,13 +66,11 @@ Biểu tượng trang sách, núi và trăng vàng đi cùng tên **Chung Cực 
 - Khi không yêu cầu mã, mọi người được giảm. Khi bật, nhập mã hoặc chọn **Tạo mã** rồi lưu. Mỗi gói có một mã dùng lại được đến khi thay đổi cấu hình. Dùng chữ cái không dấu, số, dấu gạch ngang hoặc gạch dưới. Mã không phân biệt hoa thường. Không thêm mã vào phần mô tả công khai nếu ưu đãi dành riêng.
 - Người nghe để trống để mua giá gốc hoặc nhập mã và bấm **Áp dụng** trước khi tạo đơn. Máy chủ kiểm tra lại khi tạo đơn, giới hạn lượt thử và giữ nguyên giá đã chốt khi gói đổi. Kiểm tra chính sách hoàn tiền trong biểu mẫu trước khi mở bán. Nội dung đã lưu được giữ cùng với thông tin nhận tiền của đơn mới.
 
-### VietQR động và đối soát
+### Đối soát và hoàn tiền
 
-- Có thể thay QR tĩnh của đơn bằng tùy chọn **Tạo VietQR động theo từng đơn**. Theo [tài liệu SePay](https://developer.sepay.vn/vi/tien-ich-khac/tao-qr-code), máy chủ yêu cầu ảnh từ vietqr.app với ngân hàng, tài khoản nhận, số tiền và mã đơn. Ảnh tĩnh vẫn dùng cho Donate. Khi đổi tài khoản, thay hoặc gỡ ảnh cũ.
-- Dùng **Tạo QR để quét thử**, đối chiếu tên người nhận, tài khoản, 1.000 đồng và CCGTEST trong ứng dụng ngân hàng, thoát trước khi xác nhận. Mã này chỉ để đọc thử. Kiểm thử riêng thông báo SePay, bao gồm các đơn có mã giảm giá. Kiểm tra đối tác chuyển nguyên vẹn mã CCG cùng 20 ký tự tiếp theo.
 - Khi đổi tên miền, mở quản trị trên miền mới và sao chép URL webhook vào SePay. Website hiển thị theo tên miền đang mở và không tự chỉnh tài khoản SePay. Xác minh POST thành công ở miền mới, thử phát lại cùng sự kiện, kiểm tra không cấp quyền trùng trước khi ngừng miền cũ.
-- **Đối soát doanh thu** lọc ngày theo giờ Việt Nam. Sổ thu ghi theo thời điểm chuyển được SePay xác nhận, hoặc lúc duyệt thủ công. Dòng hoàn ghi theo thời điểm quản trị viên xác nhận đã hoàn toàn bộ tiền đơn bên ngoài website. Thực thu là tổng thu trừ hoàn trước phí. Đơn thử, Donate và khoản chưa khớp không nằm trong sổ này. Xuất CSV đối chiếu với sao kê, giữ riêng chứng từ ngân hàng.
-- **Khoản cần đối chiếu** hiển thị tất cả bất thường chưa xử lý, kể cả chuyển thiếu, thừa, chuyển lần hai và không rõ đơn. Xác minh từng mã với ngân hàng, ghi chú cách xử lý và mã hoàn nếu có. Không duyệt sai số tiền. Nếu đã giải quyết khoản chuyển sai mà không có khoản đúng để cấp VIP, đánh dấu đã xử lý từng sự kiện rồi chọn đóng đơn không cấp VIP. Khoản dư chưa ghi sổ không được ghi hoàn lần nữa vào doanh thu. Không nhập mật khẩu, OTP hoặc thông tin nhạy cảm vào ghi chú.
+- **Đối soát doanh thu** lọc ngày theo giờ Việt Nam. Sổ thu ghi theo thời điểm chuyển được SePay xác nhận. Dòng hoàn ghi theo thời điểm quản trị viên xác nhận đã hoàn toàn bộ tiền đơn bên ngoài website. Thực thu là tổng thu trừ hoàn trước phí. Đơn thử, Donate và khoản chưa khớp không nằm trong sổ này. Xuất CSV đối chiếu với sao kê, giữ riêng chứng từ ngân hàng.
+- **Khoản cần đối chiếu** hiển thị tất cả bất thường chưa xử lý, kể cả chuyển thiếu, thừa, chuyển lần hai và không rõ đơn. Xác minh từng mã với ngân hàng, ghi chú cách xử lý và mã hoàn nếu có. Nếu đã giải quyết khoản chuyển sai mà không có khoản đúng để cấp VIP, đánh dấu đã xử lý từng sự kiện rồi chọn đóng đơn không cấp VIP. Khoản dư chưa ghi sổ không được ghi hoàn lần nữa vào doanh thu. Không nhập mật khẩu, OTP hoặc thông tin nhạy cảm vào ghi chú.
 
 ## Cổng thanh toán thử cũ
 
@@ -111,4 +110,4 @@ Bài thử bổ sung kiểm tra băm SHA-256 khi tải toàn bộ, tải tiếp 
 
 Giữ riêng các bộ hiện có. Cần kiểm tra quyền phát hành truyện, bản thu, bìa, mẫu và nghe lại đầu, giữa, cuối hai tập có thời lượng 0 giây. Dữ liệu 0 giây chưa đủ để kết luận tệp hỏng. Cần duyệt giá, điều khoản dịch vụ, bảo mật dữ liệu, chính sách hoàn tiền, kênh hỗ trợ và tiếp nhận vấn đề bản quyền. Kiểm tra phí, khả năng nhận thông báo, tra cứu đơn và khôi phục trên đúng hạ tầng. Thử nhóm nhỏ trước khi quyết định nhận tiền thật. Nếu có sai tiền, sai quyền, lộ nội dung riêng hoặc mất tiến độ, dừng đơn mới và đối soát.
 
-Bản này không có lựa chọn chuyển sang cổng thu tiền thật. Thực hiện thay đổi đó ở đợt được duyệt riêng sau khi hoàn tất các bước trên.
+Chỉ bật mở bán sau khi đã kiểm tra webhook và thông tin người nhận. Luồng SePay Sandbox cũ chỉ phục vụ môi trường thử riêng.

@@ -15,9 +15,9 @@ Máy chủ xác thực chữ ký Google cùng issuer, audience, hạn dùng, ema
 
 ## Gói hội viên
 
-Trong **Góc quản trị → Hội viên và đối soát → Gói VIP và thanh toán QR**, bật một, hai hoặc ba gói, sau đó đặt số ngày và giá bán tương ứng. VIP 1, 2 và 3 có cùng quyền nghe. Thời hạn tùy theo gói. Ẩn một gói không thay đổi quyền lợi của đơn đã trả tiền.
+Trong **Góc quản trị → Hội viên → Gói hội viên và thanh toán SePay**, bật một, hai hoặc ba gói, sau đó đặt số ngày và giá bán tương ứng. VIP 1, 2 và 3 có cùng quyền nghe. Thời hạn tùy theo gói. Ẩn một gói không thay đổi quyền lợi của đơn đã trả tiền.
 
-- Mỗi đơn giữ giá và số ngày tại thời điểm đặt. Quyền nghe bắt đầu sau khi đối soát thành công. Gia hạn cộng thêm thời gian vào cuối kỳ đã trả, kể cả khi chọn thời hạn khác. Không tự động thu tiền.
+- Mỗi đơn giữ giá và số ngày tại thời điểm đặt. Quyền nghe được kích hoạt tự động sau khi webhook SePay khớp đúng đơn và số tiền. Gia hạn cộng thêm thời gian vào cuối kỳ đã trả, kể cả khi chọn thời hạn khác. Không tự động thu tiền.
 - Trang Hội viên và Tài khoản hiện thẻ hội viên, hạn sử dụng theo giờ Việt Nam và thời gian còn lại. Hết hạn thì mất quyền nghe theo gói. Quyền nghe đã cấp trước đây vẫn có hiệu lực.
 - VIP được mua hoặc được tặng đều không tự cấp quyền xem truyện riêng tư.
 - Mục **Thông tin truyện** giữ nguyên nội dung đã nhập trong trường cũ.

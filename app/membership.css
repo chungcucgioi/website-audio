@@ -67,7 +67,7 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
 .vip-checkout svg { flex:none }
 .vip-checkout .vip-timer { color:var(--green);font-weight:600;font-variant-numeric:tabular-nums }
 .vip-qr { background:white;padding:14px;max-width:100%;border:2px solid var(--green);border-radius:12px;box-shadow:0 4px 18px #10123117 }
-.vip-qr img,.vip-bank-editor img { object-fit:contain;max-width:100%;display:block;background:white }
+.vip-qr img { object-fit:contain;max-width:100%;display:block;background:white }
 .vip-checkout dl { width:100%;text-align:left;display:grid;gap:5px }
 .vip-checkout dt { margin:9px 0 0;font-size:.875rem;color:var(--muted) }
 .vip-checkout dd { font-size:1rem;line-height:1.55;font-weight:600;user-select:all;overflow-wrap:anywhere }
@@ -85,7 +85,7 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
 .app-shell .cc-members form input[type=checkbox] { flex:none;accent-color:var(--green) }
 .app-shell .cc-members form :is(input:not([type=checkbox]),textarea) { color:var(--ink);font-size:1rem;line-height:1.5;background:var(--bg);min-width:0 }
 .vip-editor small { font-size:.875rem;color:var(--muted);line-height:1.6 }
-.vip-bank-editor { grid-template-columns:repeat(2,minmax(0,1fr));gap:24px }
+.vip-bank-editor { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px }
 .vip-bank-editor>div { min-width:0;display:grid;align-content:start;gap:12px }
 .vip-editor .button { justify-self:start }
 @media(max-width:980px){
@@ -96,6 +96,7 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
 @media(max-width:760px) {
  .vip-plans,.vip-plans:has(>article:nth-child(2):last-child),.vip-checkout-grid,.vip-bank-editor { grid-template-columns:minmax(0,1fr) }
 
+ .vip-checkout-grid>.panel:last-child { order:-1 }
  .vip-plan strong { font-size:1.875rem }
  .vip-plan ul { padding:16px 0 20px;gap:9px }
 
@@ -117,9 +118,7 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
 .vip-editor :is(.vip-fields,fieldset) { min-width:0 }
 .vip-editor .vip-fields fieldset { grid-template-columns:minmax(0,1fr) }
 .vip-editor .vip-bank-editor { gap:20px }
-.vip-editor input[type=file] { text-overflow:ellipsis;overflow:hidden }
 .vip-editor label:not(:has(input[type=checkbox])) { display:grid;gap:6px }
-.vip-editor input[type=file]::file-selector-button { color:var(--dark);background:var(--pale);padding:7px 10px;border:0;border-radius:7px;cursor:pointer;font:inherit;font-size:.875rem }
 @media(max-width:660px) {
   .cc-members .vip-probe { grid-template-columns:minmax(0,1fr) }
   .desk .cc-members .cc-filters { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px }
@@ -135,7 +134,7 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
   .desk .cc-members { padding:12px }
 }
 
-/* The same bank image is used for voluntary support, without an order. */
+/* Legacy voluntary support is independent of SePay orders. */
 .donate-dialog { display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center }
 .donate-mark { display:grid;place-items:center;color:#aa2353;background:#ffe7ef;border-radius:50%;width:48px;height:48px }
 .modal .donate-dialog h2 { margin:0;font:700 clamp(1.2rem,4vw,1.45rem)/1.4 var(--sans);letter-spacing:-.025em }
@@ -146,11 +145,15 @@ html[data-theme=dark] { --vip-red:#ff8379;--vip-wash:#47282f }
 .donate-dialog [role=status] { position:absolute;inset:0;display:grid;place-items:center;background:white;color:#514862 }
 .donate-dialog [role=alert] .button { margin-top:12px }
 
-.vip-test-qr { display:grid;gap:10px;justify-items:start }
-.vip-test-qr img { padding:10px;max-width:100%;height:auto;background:white;border-radius:10px }
 @media(min-width:761px) {
  .vip-plan>header:has(.vip-price b,.vip-price+small) { min-height:9.4rem }
  .vip-price { column-gap:8px }
  .vip-price del { font-size:.9375rem }
  .vip-price b { padding-inline:7px }
 }
+
+.vip-checkout .vip-total { font-size:1.18rem;color:var(--green) }
+.vip-hook .vip-ready { color:var(--green) }
+.vip-hook small { overflow-wrap:anywhere }
+.vip-payment-wait { padding:12px 14px;border-left:3px solid var(--green);border-radius:6px;background:var(--pale);color:var(--dark);line-height:1.55 }
+.vip-bank-editor fieldset { min-inline-size:0 }

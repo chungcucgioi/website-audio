@@ -37,10 +37,10 @@ let renderer:any;const checks:string[]=[];const label=(node:any):string=>node.ch
  const streamRequest=(size:number)=>new Request(origin+'/api/auth/login',{method:'POST',body:'x'.repeat(size)});
  const small=await boundedPayload(streamRequest(9));
  assert(small instanceof Request&&await small.text()==='xxxxxxxxx');
- const wrapped=await boundedPayload({method:'POST',url:origin+'/api/auth/owner/login',
+ const wrapped=await boundedPayload({method:'POST',url:origin+'/api/auth/owner/revoke',
    headers:new Headers({Origin:origin,Cookie:'test=1'}),body:streamRequest(4).body} as Request);
  assert(wrapped instanceof Request&&wrapped.method==='POST'&&wrapped.headers.get('cookie')==='test=1'
-   &&wrapped.url===origin+'/api/auth/owner/login'&&await wrapped.text()==='xxxx');
+   &&wrapped.url===origin+'/api/auth/owner/revoke'&&await wrapped.text()==='xxxx');
  const overflow=await boundedPayload(streamRequest(16385));
  assert(overflow instanceof Response&&overflow.status===413);
  const now=200000;
@@ -569,7 +569,7 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
    progress:[{episode_id:episodes[0].id,position:4,duration:30,updated:now-1000},{episode_id:episodes[1].id,position:17,duration:30,updated:now}],
    favorites:['two']};
  Object.assign(globalThis,{fetch:(url:string,init?:any)=>{
-   if(url==='/api/auth/owner/status')return Response.json({keys:[],remaining:0,events:[],sessions:[{id:'test',device:'Trình duyệt thử',active:now,current:1}]});
+   if(url==='/api/auth/owner/status')return Response.json({events:[],sessions:[{id:'test',device:'Trình duyệt thử',active:now,current:1}]});
    if(url==='/api/support')return Response.json({items:[{id:'mine',body:'Tập bị gián đoạn',created:now}]});
    if(url==='/api/admin/reading-history')return Response.json({items:[{id:'chap-1',story_id:'one',number:1,title:'Chương đầu',updated:now}]});
    return base(url,init);
@@ -588,9 +588,9 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  location.pathname='/lich-su';fixture={...fixture,user:{...fixture.user,role:'admin'}};await mount();
  await press('Đã đọc (1)');assert(text().includes('/truyen/mot-cau-chuyen--one/doc/chap-1'));
  await clickLink('/tai-khoan/bao-mat');
- assert(text().includes('Bảo mật chủ sở hữu')&&text().includes('Thiết lập Passkey')&&text().includes('Thiết bị này'));
+ assert(text().includes('Bảo mật chủ sở hữu')&&!text().includes('Passkey')&&text().includes('Thiết bị này'));
  assert(!text().includes('Tạo mã dự phòng cho tài khoản'));
- checks.push('Only the owner has a security tab with Passkey enrollment, sessions and activity');
+ checks.push('Only the owner has a security tab with sessions and activity');
  await act(async()=>renderer.unmount());
  location.pathname='/yeu-thich';fixture={...fixture,favorites:[]};await mount();
  assert(text().includes('Bạn chưa lưu truyện nào'));
@@ -889,7 +889,7 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  assert.equal(purchases.length,1);assert.equal(purchases[0].version,plans[1].version);assert.equal(purchases[0].amount,undefined);assert.equal(purchases[0].code,'QA30');
  assert.equal(location.pathname,'/hoi-vien/thanh-toan/'+id);
  assert.equal(renderer.root.findByProps({alt:'Mã QR chuyển khoản'}).props.src,transfer.qr);
- assert(text().includes(transfer.account));assert(text().includes(id));assert(button('Hủy giao dịch'));
+ assert(text().includes('Đang chờ SePay xác nhận'));assert(text().includes(transfer.account));assert(text().includes(id));assert(button('Hủy giao dịch'));
  assert(!text().includes('Sandbox'));assert(button('Kiểm tra trạng thái'));
  await act(async()=>renderer.unmount());fixture=previous;Object.assign(globalThis,{fetch:originalFetch});
  const booked={environment:'bank:v1',state:'refunded',amount:60000,paid_at:Date.parse('2026-10-10T17:20:00Z'),revoked:Date.parse('2026-10-11T17:01:00Z')};
@@ -898,6 +898,9 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  assert.equal(bankLedger(transactions,'2026-10-12','2026-10-12').net,-60000);
  assert.equal(bankLedger(transactions,'','').net,0);
  await act(async()=>{renderer=TestRenderer.create(<CatalogEditor config={{plans,payee:{},revision:'draft'}}/>)});
+ assert.equal(renderer.root.findAllByProps({type:'file'}).length,0);
+ assert.equal(renderer.root.findByProps({name:'enabled'}).props.disabled,true);
+ assert.equal(renderer.root.findByProps({'aria-label':'Sao chép url nhận giao dịch tiền vào'}).props.type,'button');
  assert(text().includes('Giảm giá còn'));assert(text().includes('https://audio.test/api/payments/bank/webhook'));
  await act(async()=>button('Tạo mã').props.onClick());
  assert.match(renderer.root.findByProps({name:'code1'}).props.value,/^VIP-[A-Z0-9]{8}$/);

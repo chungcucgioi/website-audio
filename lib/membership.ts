@@ -1,4 +1,4 @@
-import {dynamicQR,quotePromotion,adminConfig,approveTransfer,bankSettings,bankSource,bankWebhook,cancelPayment,endPending,orderQr,readQr,saveCatalog,storefront,transferInfo} from './bank-membership';
+import {quotePromotion,adminConfig,bankSettings,bankSource,bankWebhook,cancelPayment,endPending,orderQr,readDonationQr,saveCatalog,storefront,transferInfo} from './bank-membership';
 import {env} from 'cloudflare:workers';
 import {audit,authenticated,checkout,configured,DAY,merchant,orderById,reconcile,source} from './sepay';
 import {commitCatalogChange} from './catalog-revision';
@@ -92,7 +92,7 @@ async function adjust(ctx:any,admin:any,b:any){
   const {fail,str}=ctx,invoice=str(b.invoice),reason=str(b.reason,5,500),o=await orderById(invoice);
   if(!o)fail('Không tìm thấy đơn.',404);
   const now=Date.now(),ops:D1PreparedStatement[]=[];
-  if(b.action==='approve'&&o.environment===bankSource)return approveTransfer(o,admin,b,reason,ctx);
+  if(b.action==='approve')fail('Chỉ webhook SePay có thể xác nhận thanh toán.',409);
   if(b.action==='recheck'&&o.environment===bankSource)fail('Hãy đối chiếu giao dịch với sao kê ngân hàng.',409);
   if(b.action==='refund'){
     if(o.environment===bankSource&&b.confirm!==invoice)fail('Cần xác nhận đã hoàn tiền qua ngân hàng.',409);
@@ -161,7 +161,7 @@ export async function membershipRoute(req:Request,ctx:any){
     return manualMembership(req,ctx,admin.id,manual[1],await membershipSource());
   }
   // Donations expose only the current QR, never the payee record or a historical order.
-  if(path==='donate/qr'&&get)return readQr((await bankSettings()).payee.qr,ctx);
+  if(path==='donate/qr'&&get)return readDonationQr(ctx);
   if(path==='plans'&&get){
     const p=await plan(),id=url.searchParams.get('episodeId'),u=await user(req);
     if(id){
@@ -233,14 +233,7 @@ export async function membershipRoute(req:Request,ctx:any){
   }
   if(!path.startsWith('admin/membership'))return null;
   const admin=await required(req,true);
-  if(path==='admin/membership/preview-qr'&&post){
-    const b=await req.json() as any;
-    const account=str(b.account,4,34),bank=str(b.bank,1,80);
-    if(!/^[a-zA-Z0-9]{4,34}$/.test(account))fail('Kiểm tra số tài khoản.');
-    return dynamicQR({account,bank},1000,'CCGTEST',ctx);
-  }
   if(path==='admin/membership/catalog'&&post)return saveCatalog(req,admin,ctx);
-  if(path==='admin/membership/qr'&&get)return readQr((await bankSettings()).payee.qr,ctx);
   if(path!=='admin/membership')fail('Không tìm thấy chức năng.',404);
   if(get){
     const rows=async(sql:string)=>(await q(sql).all()).results;

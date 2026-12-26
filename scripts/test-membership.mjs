@@ -266,23 +266,21 @@ try{
   const initialBank=(await read('admin/membership',admin)).catalog;
   assert.equal(initialBank.enabled,false);
   await request('donate/qr',null,'GET',undefined,404);
-  const config={revision:initialBank.revision,plans:initialBank.plans,bank:'Test',account:'00112233',holder:'QA',enabled:true,auto:true,confirmed:true,reason:'Kiểm tra thanh toán'};
-  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aOMAAAAASUVORK5CYII=','base64');
-  async function save(settings,bytes,status=200,user=admin){
-    const form=new FormData();form.set('settings',JSON.stringify(settings));
-    if(bytes)form.set('qr',new Blob([bytes],{type:'image/png'}),'bank.png');
-    const encoded=new Response(form);
-    return request('admin/membership/catalog',user,'POST',Buffer.from(await encoded.arrayBuffer()),status,{'Content-Type':encoded.headers.get('Content-Type')});
-  }
-  await save(config,png,403,listener);
-  await save(config,null,400);
-  await save(config,Buffer.from('non-image'),400);
-  await save(config,png);
-  await save(config,png,409);
-  const donations=await request('donate/qr');
-  assert.match(donations.headers.get('cache-control'),/no-store/);
-  assert.equal(donations.headers.get('content-type'),'image/png');
-  assert.deepEqual(Buffer.from(await donations.arrayBuffer()),png);
+  const config={revision:initialBank.revision,plans:initialBank.plans,bank:'Test',account:'00112233',holder:'QA',enabled:true,confirmed:true,reason:'Kiểm tra thanh toán'};
+  const save=(settings,status=200,user=admin)=>request('admin/membership/catalog',user,'POST',settings,status);
+  const form=new FormData();form.set('settings',JSON.stringify(config));
+  form.set('qr',new Blob(['image'],{type:'image/png'}),'bank.png');
+  const encodedForm=new Response(form);
+  await request('admin/membership/catalog',admin,'POST',Buffer.from(await encodedForm.arrayBuffer()),415,
+    {'Content-Type':encodedForm.headers.get('Content-Type')});
+  await save(config,403,listener);
+  await save({...config,confirmed:false},400);
+  await save({...config,auto:false},400);
+  await save({...config,qr:'legacy'},400);
+  await save(config);
+  await save(config,409);
+  assert.equal((await bucket.list({prefix:'vip-qr/'})).objects.length,0);
+  await request('admin/membership/qr',admin,'GET',undefined,404);
   await request('admin/membership/qr',null,'GET',undefined,401);
   await request('admin/membership/qr',listener,'GET',undefined,403);
   const tiers=(await read('plans')).plans;
@@ -294,10 +292,11 @@ try{
   assert.equal(invoice,same.order.id);
   assert.equal(bankOrder.transfer.account,config.account);
   await request('orders/'+invoice+'/qr',listener,'GET',undefined,404);
-  assert.deepEqual(Buffer.from(await (await request('orders/'+invoice+'/qr','other')).arrayBuffer()),png);
+  await request('orders/'+invoice+'/qr','other');
+  assert.equal(mockQr.get('des'),invoice);
+  assert.equal(mockQr.get('acc'),config.account);
   const changed={...config,account:'99887766',revision:(await read('admin/membership',admin)).catalog.revision,plans:config.plans.map(t=>({...t,price:t.price+10000,days:t.days+1}))};
-  await save(changed,null,400);
-  await save(changed,png);
+  await save(changed);
   await request('orders',listener,'POST',{version:tiers[0].version,intent:randomUUID()},409);
   assert.equal((await read('orders/'+invoice,'other')).transfer.account,config.account);
   const tx={id:1928,accountNumber:config.account,gateway:config.bank,transferType:'in',transferAmount:bankOrder.order.amount,content:'CK '+invoice,transactionDate:new Date(Date.now()+7*3600000).toISOString().slice(0,19).replace('T',' '),referenceCode:'REF123'};
@@ -308,6 +307,16 @@ try{
   await sendBank(tx,secret,403);
   await sendBank(tx,bankSecret,403,'1000000000');
   await sendBank({...tx,id:1917,transferType:'out'});
+  await sendBank({...tx,id:1918,code:'CCG1234567890ABCDEF1234'});
+  // Signing the parsed object instead of the exact body must fail.
+  const timestamp=String(Math.floor(Date.now()/1000));
+  const signBody=body=>createHmac('sha256',bankSecret).update(timestamp+'.'+body).digest('hex');
+  const formatted=Buffer.from(JSON.stringify({...tx,id:1919,transferType:'out',content:'Thanh toán'},null,2));
+  for(const status of [403,200]){
+    const signed=status===200?formatted:JSON.stringify(JSON.parse(formatted));
+    await request('payments/bank/webhook',null,'POST',formatted,status,{'Content-Type':'application/json',
+      'X-SePay-Timestamp':timestamp,'X-SePay-Signature':'sha256='+signBody(signed)});
+  }
   assert.equal((await read('orders/'+invoice,'other')).order.state,'pending');
   await Promise.all([sendBank(tx),sendBank(tx)]);
   const confirmed=(await read('orders/'+invoice,'other')).order;
@@ -356,8 +365,14 @@ try{
   await request('admin/membership',listener,'POST',approve,403);
   await request('admin/membership',admin,'POST',{...approve,reference:tx.referenceCode},409);
   await request('admin/membership',admin,'POST',{...approve,amount:invalid.amount+1},409);
-  await post('admin/membership',admin,approve);
   await request('admin/membership',admin,'POST',approve,409);
+  assert.equal((await read('state',listener)).vipUntil,0);
+  const badEvent=(await read('admin/membership',admin)).events.find(e=>e.txn==='1929');
+  await post('admin/membership',admin,{action:'resolve-bank',id:badEvent.id,reason:'Hoàn khoản sai'});
+  await post('admin/membership',admin,{action:'return-unmatched',invoice:invalid.id,confirm:invalid.id,reason:'Đã trả lại khoản sai'});
+  const retry=(await buy(listener,current)).order;
+  await sendBank({...tx,id:1930,accountNumber:changed.account,referenceCode:'REF125',content:retry.id,transferAmount:retry.amount,
+    transactionDate:new Date(Date.now()+7*3600000).toISOString().slice(0,19).replace('T',' ')});
   assert((await read('state',listener)).vipUntil>Date.now());
   const cancelled=(await buy(listener,current,true)).order;
   await post('orders/'+cancelled.id+'/cancel',listener,{});
@@ -367,26 +382,35 @@ try{
   assert.equal((await read('orders/'+timedOut.id,listener)).order.state,'expired');
   assert.equal(await count('membership_periods'),5);
   const saved=(await read('admin/membership',admin)).catalog;
+  const beforeMismatch=(await read('state',listener)).vipUntil;
+  for(const [id,accountNumber,gateway] of [[1940,'00000001',config.bank],[1941,changed.account,'OtherBank']]){
+    const wrong=(await buy(listener,current,true)).order;
+    await sendBank({...tx,id,accountNumber,gateway,referenceCode:'REF'+id,content:wrong.id,transferAmount:wrong.amount});
+    assert.equal((await read('orders/'+wrong.id,listener)).order.state,'review');
+    assert.equal((await read('state',listener)).vipUntil,beforeMismatch);
+    const event=(await read('admin/membership',admin)).events.find(e=>e.txn===String(id));
+    assert.match(event.result,/Sai ngân hàng/);
+    await post('admin/membership',admin,{action:'resolve-bank',id:event.id,reason:'Xử lý nhầm tài khoản'});
+    await post('admin/membership',admin,{action:'return-unmatched',invoice:wrong.id,confirm:wrong.id,reason:'Đã trả lại khoản sai'});
+  }
   const paused={...changed,enabled:false,revision:saved.revision};
   const ordersBefore=await count('orders');
-  await save(paused,null);
+  await save(paused);
   const publicPlan=(await read('state')).plan;
-  assert(!publicPlan.selling&&publicPlan.hasDonateQr);
+  assert(!publicPlan.selling&&!publicPlan.hasDonateQr);
   assert(!JSON.stringify(publicPlan).includes('vip-qr/'));
-  assert.deepEqual(Buffer.from(await (await request('donate/qr')).arrayBuffer()),png);
   assert.equal(await count('orders'),ordersBefore);
   assert.equal(await count('membership_periods'),5);
-  await save({...paused,removeQr:true,revision:(await read('admin/membership',admin)).catalog.revision},null);
   await request('donate/qr',null,'GET',undefined,404);
   assert.equal((await read('state')).plan.hasDonateQr,false);
   const offerConfig={...changed,revision:(await read('admin/membership',admin)).catalog.revision,
-    dynamic:true,policy:'Kiểm tra hoàn tiền theo từng đơn.',
+    policy:'Kiểm tra hoàn tiền theo từng đơn.',
     plans:changed.plans.map((p,i)=>i===0?{...p,price:49000,salePrice:39000}:i===1?
       {...p,price:99000,salePrice:69000,requireCode:true,code:'Giam30'}:p)};
   const badTier=overrides=>({...offerConfig,plans:offerConfig.plans.map((p,i)=>i===1?{...p,...overrides}:p)});
   for(const patch of [{salePrice:99000},{salePrice:-1},{salePrice:999.9},{salePrice:null},{code:''},{code:'a b'}])
-    await save(badTier(patch),null,400);
-  await save(offerConfig,null);
+    await save(badTier(patch),400);
+  await save(offerConfig);
   const [auto,coded]= (await read('plans')).plans;
   assert.equal(auto.price,39000);assert.equal(auto.listPrice,49000);assert.equal(coded.price,99000);
   for(const path of ['plans','state'])assert.doesNotMatch(JSON.stringify(await read(path,listener)),/giam30/i);
@@ -446,18 +470,16 @@ try{
   await post('admin/membership',admin,{action:'return-unmatched',invoice:short.id,confirm:short.id,reason:'Hoàn phần chuyển thiếu'});
   assert.equal((await read('orders/'+short.id,listener)).order.state,'expired');
   await request('admin/membership/preview-qr',listener,'POST',{account:changed.account,bank:changed.bank},403);
-  await request('admin/membership/preview-qr',admin,'POST',{account:changed.account,bank:changed.bank});
-  assert.equal(mockQr.get('des'),'CCGTEST');assert.equal(mockQr.get('amount'),'1000');
+  await request('admin/membership/preview-qr',admin,'POST',{account:changed.account,bank:changed.bank},404);
   const nextConfig={...offerConfig,revision:(await read('admin/membership',admin)).catalog.revision,policy:'Chính sách đã cập nhật.'};
-  await save(nextConfig,null);
+  await save(nextConfig);
   await request('plans/quote',listener,'POST',quote,409);
   assert.equal((await read('orders/'+paidOrder.id,listener)).policy,offerConfig.policy);
   console.log('VIP discounts, price snapshot, bank QR parameters, renewal, excess, shortfall, review, duplicate and refund passed');
-  console.log('Donate: current QR only, no orders or VIP grants, independent of paused sales, revocable by admin');
-  console.log('Bank: editorial access, QR ownership, frozen offer, HMAC, duplicate events, discrepancies, manual settlement and expiry passed');
+  console.log('SePay: signed automatic settlement, disabled manual approval and QR uploads, duplicate events and expiry passed');
   for(const indexes of [[0,2],[2]]){
     const revision=(await read('admin/membership',admin)).catalog.revision;
-    await save({...nextConfig,revision,plans:nextConfig.plans.map((t,i)=>({...t,active:indexes.includes(i)}))},null);
+    await save({...nextConfig,revision,plans:nextConfig.plans.map((t,i)=>({...t,active:indexes.includes(i)}))});
     const offers=(await read('plans')).plans;
     assert.deepEqual(offers.map(o=>o.days),indexes.map(i=>nextConfig.plans[i].days));
     assert(offers.every(o=>o.selling&&!('level' in o)));
@@ -537,7 +559,7 @@ try{
     const giftFirst=await post(path,admin,gift(1));
     const selling=(await read('plans')).plans[0];
     const renewed=(await buy('recovery',selling,true)).order;
-    await post('admin/membership',admin,{...approve,invoice:renewed.id,confirm:renewed.id,reference:'REFGIFT101',amount:renewed.amount});
+    await sendBank(paymentFor(renewed,2301));
     const receipt=async()=>(await read('orders/'+renewed.id,'recovery')).order;
     const scheduled=await receipt();
     assert.equal(scheduled.start,giftFirst.until);

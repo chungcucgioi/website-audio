@@ -2,7 +2,6 @@ import {normalizeCode,refundPolicy} from './vip-offer';
 import {env} from 'cloudflare:workers';
 import {commitCatalogChange} from './catalog-revision';
 import {DAY,orderById} from './sepay';
-import {coverMime} from './story-transfer';
 
 const q=(sql:string,...args:any[])=>env.DB!.prepare(sql).bind(...args);
 const setting=(name:string)=>q('SELECT value FROM app_settings WHERE key=?',name).first<string>('value');
@@ -22,16 +21,22 @@ function secret(){
   if(!key||key.length<24||[env.SEPAY_SANDBOX_IPN,env.SEPAY_SANDBOX_KEY,env.CCG_CRON_SECRET].includes(key))return;
   return key;
 }
-export const adminConfig=async()=>({policy:refundPolicy,...await bankSettings(),webhookReady:!!secret()});
+// Static QR images from older installations are only used by the separate Donate dialog.
+export async function adminConfig(){
+  const {payee,...config}=await bankSettings();
+  const {bank,account,holder}=payee;
+  return {policy:refundPolicy,...config,payee:{bank,account,holder},webhookReady:!!secret(),
+    enabled:config.enabled&&payee.auto===true&&payee.dynamic===true};
+}
 export function storefront(c:Config,available:boolean){
-  const configured=!!((c.payee.qr||c.payee.dynamic)&&c.payee.account&&(!c.payee.auto||secret()));
+  const configured=!!(c.payee.auto===true&&c.payee.dynamic===true&&c.payee.bank&&c.payee.account&&c.payee.holder&&secret());
   // Explicit public projection: never spread administrator credentials into state or /plans.
   const plans=c.plans.map((tier,i)=>({
     name:tier.name,active:tier.active,days:tier.days,scope:tier.scope,listPrice:tier.price,
     price:tier.requireCode?tier.price:tier.salePrice||tier.price,
     salePrice:tier.salePrice||null,requireCode:!!tier.requireCode,version:c.revision+'-'+i,sandbox:false,
     selling:tier.active&&c.enabled&&configured&&available})).filter(t=>t.active);
-  return {...plans[0],plans,policy:c.policy||refundPolicy,hasDonateQr:!!c.payee.qr,enabled:c.enabled,available,configured,draft:c.revision==='draft'};
+  return {...plans[0],plans,policy:c.policy||refundPolicy,hasDonateQr:!!c.payee.qr,enabled:c.enabled&&configured,available,configured,draft:c.revision==='draft'};
 }
 export async function quotePromotion(version:string,code:unknown,userId:string,ctx:any){
   const c=await bankSettings();
@@ -53,9 +58,11 @@ async function payeeOf(o:any):Promise<Payee>{
 export async function transferInfo(o:any){
   if(o.environment!==bankSource||o.state!=='pending'||o.expires<=Date.now()||o.reason)return null;
   const {bank,account,holder,auto,dynamic}=await payeeOf(o);
-  return {bank,account,holder,dynamic:!!dynamic,auto:auto&&!!secret(),qr:'/api/orders/'+o.id+'/qr'};
+  if(auto!==true||dynamic!==true||!secret())return null;
+  return {bank,account,holder,dynamic:true,auto:true,qr:'/api/orders/'+o.id+'/qr'};
 }
-export async function readQr(id:string,ctx:any){
+export async function readDonationQr(ctx:any){
+  const id=(await bankSettings()).payee.qr;
   if(!/^vip-qr\/[a-f0-9-]{36}$/.test(id))return ctx.fail('Chưa có ảnh QR.',404);
   const obj=await env.BUCKET!.get(id);
   if(!obj)return ctx.fail('Không tìm thấy QR.',404);
@@ -63,13 +70,10 @@ export async function readQr(id:string,ctx:any){
     'Cache-Control':'private, no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'}});
 }
 export async function orderQr(o:any,ctx:any){
-  if(!(await transferInfo(o)))return ctx.fail('Đơn không còn nhận chuyển khoản.',409);
-  const payee=await payeeOf(o);
-  if(!payee.dynamic)return readQr(payee.qr,ctx);
-  return dynamicQR(payee,o.amount,o.id,ctx);
-}
-export async function dynamicQR(payee:Pick<Payee,'bank'|'account'>,amount:number,memo:string,ctx:any){
-  // Explicit merchant opt-in. Do not forward cookies, buyer identity or the discount code.
+  const payee=await transferInfo(o);
+  if(!payee)return ctx.fail('Đơn không còn nhận chuyển khoản.',409);
+  const amount=o.amount,memo=o.id;
+  // Send only the recipient, order code and amount to SePay. Never forward buyer cookies.
   const params=new URLSearchParams({acc:payee.account,bank:payee.bank,amount:String(amount),des:memo,template:'qronly'});
   const response=await fetch('https://vietqr.app/img?'+params,{redirect:'manual',signal:AbortSignal.timeout(8000)});
   const mime=response.headers.get('content-type')?.split(';')[0];
@@ -82,13 +86,13 @@ export async function dynamicQR(payee:Pick<Payee,'bank'|'account'>,amount:number
 // A configuration revision is also the immutable recipient snapshot for its orders.
 export async function saveCatalog(req:Request,admin:any,ctx:any){
   const {str,fail}=ctx;
-  if(Number(req.headers.get('Content-Length'))>3*1024*1024)fail('Ảnh QR tối đa 2 MB.');
-  const form=await req.formData();
-  const b=JSON.parse(String(form.get('settings')||'null'));
+  if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))return fail('Chỉ nhận cấu hình SePay dạng JSON.',415);
+  const b=await req.json() as any;
   const previous=await bankSettings();
   if(!b||b.revision!==previous.revision)fail('Cấu hình vừa thay đổi. Tải lại trước khi lưu.',409);
   if(!Array.isArray(b.plans)||b.plans.length!==3||typeof b.enabled!=='boolean')fail('Kiểm tra ba gói VIP.');
-  if((previous.plans.some((p,i)=>p.salePrice&&b.plans[i]?.salePrice===undefined)||previous.payee.dynamic&&b.dynamic===undefined))
+  if('qr' in b||'removeQr' in b||b.auto===false||b.dynamic===false)fail('Chỉ hỗ trợ thanh toán tự động qua SePay.');
+  if(previous.plans.some((p,i)=>p.salePrice&&b.plans[i]?.salePrice===undefined))
     fail('Hãy tải lại trình quản trị trước khi sửa ưu đãi.',409);
   const plans:Tier[]=b.plans.map((p:any)=>{
     if(!Number.isSafeInteger(p.price)||p.price<1000||p.price>10000000||!Number.isSafeInteger(p.days)||p.days<1||p.days>3650||typeof p.active!=='boolean')
@@ -106,35 +110,24 @@ export async function saveCatalog(req:Request,admin:any,ctx:any){
   });
   if(!plans.some(p=>p.active))fail('Cần ít nhất một gói hiển thị. Tắt mở bán nếu muốn tạm ngừng nhận đơn.');
   const revision=crypto.randomUUID(),reason=str(b.reason,5,300);
-  const qr=form.get('qr'),file=qr instanceof File&&qr.size?qr:null;
-  const payee:Payee={dynamic:b.dynamic===true,bank:str(b.bank,0,80),account:str(b.account,0,34),holder:str(b.holder,0,100),auto:b.auto===true,
-    qr:file?'vip-qr/'+revision:b.removeQr===true?'':previous.payee.qr};
-  if(payee.account&&!/^[a-zA-Z0-9]{4,34}$/.test(payee.account))fail('Kiểm tra số tài khoản.');
+  const bank=str(b.bank,0,80),account=str(b.account,0,34),holder=str(b.holder,0,100);
+  if(account&&!/^[a-zA-Z0-9]{4,34}$/.test(account))fail('Kiểm tra số tài khoản.');
   if(b.enabled){
-    if(!payee.bank||!payee.account||!payee.holder||(!payee.dynamic&&!payee.qr))fail('Nhập đủ thông tin nhận tiền và chọn VietQR động hoặc tải ảnh QR.');
-    if(payee.auto&&!secret())fail('Thiếu khóa xác thực webhook riêng cho chuyển khoản.',409);
-    if(!b.confirmed)fail('Hãy kiểm tra QR và tài khoản trước khi mở bán.');
-    if(!payee.dynamic&&!file&&(previous.payee.bank!==payee.bank||previous.payee.account!==payee.account))fail('Hãy cập nhật ảnh QR cho tài khoản mới.');
-    if(!payee.dynamic&&!file&&!await env.BUCKET!.head(payee.qr))fail('Cần tải lại ảnh QR.');
+    if(!bank||!account||!holder)fail('Nhập đủ ngân hàng, chủ tài khoản và số tài khoản đã liên kết SePay.');
+    if(!secret())fail('Thiếu khóa ký webhook SePay trên máy chủ.',409);
+    if(b.confirmed!==true)fail('Hãy kiểm tra webhook SePay và tài khoản nhận tiền trước khi mở bán.');
   }
-  if(!file&&previous.payee.qr&&payee.qr&&(previous.payee.bank!==payee.bank||previous.payee.account!==payee.account))
-    fail('Thay hoặc gỡ QR cũ khi đổi ngân hàng hoặc tài khoản.');
-  if(file){
-    if(file.size>2*1024*1024)fail('Ảnh QR tối đa 2 MB.');
-    const bytes=new Uint8Array(await file.arrayBuffer()),mime=coverMime(bytes);
-    if(!mime)fail('Chỉ nhận ảnh QR PNG, JPEG hoặc WebP.');
-    await env.BUCKET!.put(payee.qr,bytes,{httpMetadata:{contentType:mime!}});
-  }
+  const unchanged=previous.payee.bank===bank&&previous.payee.account===account&&previous.payee.holder===holder;
+  const payee:Payee={bank,account,holder,auto:true,dynamic:true,qr:unchanged?previous.payee.qr:''};
   const config:Config={revision,payee,plans,enabled:b.enabled,policy:b.policy==null?previous.policy||refundPolicy:str(b.policy,5,2000)};
   const saved=JSON.stringify(config);
   const [result]=await commitCatalogChange([
     q("INSERT INTO app_settings(key,value) VALUES('vip_catalog',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE json_extract(app_settings.value,'$.revision')=?",saved,previous.revision),
-    q("INSERT INTO app_settings(key,value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM app_settings WHERE key='vip_catalog' AND value=?)",'vip_payee:'+revision,JSON.stringify({...payee,policy:config.policy}),saved),
+    q("INSERT INTO app_settings(key,value) SELECT ?,? WHERE EXISTS(SELECT 1 FROM app_settings WHERE key='vip_catalog' AND value=?)",'vip_payee:'+revision,JSON.stringify({bank,account,holder,auto:true,dynamic:true,policy:config.policy}),saved),
     q("INSERT INTO audit_log(id,actor,target,previous,action,reason,created) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM app_settings WHERE key='vip_catalog' AND value=?)",
       crypto.randomUUID(),admin.id,revision,previous.revision,b.enabled?'vip-open':'vip-draft',reason,Date.now(),saved)
   ]);
   if(!result.meta.changes){
-    if(file)await env.BUCKET!.delete(payee.qr);
     fail('Cấu hình đã được thay đổi ở cửa sổ khác.',409);
   }
   return ctx.json({ok:true});
@@ -151,57 +144,50 @@ export async function cancelPayment(o:any,user:any,ctx:any){
 }
 
 // The write of a unique transaction, period, receipt and audit trail is one D1 batch.
-// Only a signed bank message or an authenticated administrator may reach this function.
-async function settle(o:any,actor:string,txn:string,ref:string,paid:number,reason:string,manual=false){
+// Settlement is private to the authenticated SePay webhook.
+async function settle(o:any,txn:string,ref:string,paid:number){
   const now=Date.now(),key='bank:'+txn;
   const [payment]=await commitCatalogChange([
     q("INSERT OR IGNORE INTO payments(txn,invoice,amount,paid_at,reference) SELECT ?,o.id,o.amount,?,? FROM orders o "+
       "JOIN users u ON u.id=o.user_id AND u.archived_at IS NULL WHERE o.id=? AND o.environment=? AND o.amount=? AND "+
-      (manual?"o.state IN ('pending','review','expired')":"o.state='pending' AND o.expires>? AND o.reason IS NULL")+
+      "o.state='pending' AND o.expires>? AND o.reason IS NULL "+
       " AND NOT EXISTS(SELECT 1 FROM payments WHERE invoice=o.id OR reference=?) "+
-      (manual?"":"AND NOT EXISTS(SELECT 1 FROM payment_events WHERE id=?)"),
-      key,paid,ref,o.id,bankSource,o.amount,...(manual?[]:[now]),ref,...(manual?[]:[key])),
+      "AND NOT EXISTS(SELECT 1 FROM payment_events WHERE id=?)",
+      key,paid,ref,o.id,bankSource,o.amount,now,ref,key),
     q("INSERT OR IGNORE INTO membership_periods(invoice,user_id,source,start,end) "+
       "SELECT id,user_id,environment,base,base+days*? FROM (SELECT o.id,o.user_id,o.environment,v.days,"+
       "max(?,coalesce((SELECT max(end) FROM membership_periods m WHERE m.user_id=o.user_id AND m.source=o.environment AND m.revoked IS NULL),0)) base "+
-      "FROM orders o JOIN plan_versions v ON v.version=o.version JOIN payments p ON p.invoice=o.id WHERE o.id=? AND p.txn=? AND o.state IN ('pending','review','expired'))",
+      "FROM orders o JOIN plan_versions v ON v.version=o.version JOIN payments p ON p.invoice=o.id WHERE o.id=? AND p.txn=? AND o.state='pending')",
       DAY,now,o.id,key),
-    q("UPDATE orders SET state='paid',reason=NULL,reference=?,paid_at=?,checked=? WHERE id=? AND state IN ('pending','review','expired') "+
+    q("UPDATE orders SET state='paid',reason=NULL,reference=?,paid_at=?,checked=? WHERE id=? AND state='pending' "+
       "AND EXISTS(SELECT 1 FROM membership_periods m JOIN payments p ON p.invoice=m.invoice WHERE m.invoice=? AND p.txn=?)",ref,paid,now,o.id,o.id,key),
     q("INSERT OR IGNORE INTO audit_log(id,actor,target,previous,action,reason,created) SELECT ?,?,?,?,'paid',?,? WHERE EXISTS(SELECT 1 FROM payments WHERE invoice=? AND txn=?)",
-      'grant:'+o.id,actor,o.id,o.state,reason,now,o.id,key),
-    ...manual?[]:[q("INSERT OR IGNORE INTO payment_events(id,invoice,kind,txn,received,amount,result,reference) "+
+      'grant:'+o.id,'sepay:bank',o.id,o.state,'SePay '+txn,now,o.id,key),
+    q("INSERT OR IGNORE INTO payment_events(id,invoice,kind,txn,received,amount,result,reference) "+
       "SELECT ?,?,'BANK_IN',?,?,?,'Đã xác nhận',? WHERE EXISTS(SELECT 1 FROM payments WHERE invoice=? AND txn=?)",
-      key,o.id,txn,now,String(o.amount),ref,o.id,key)]
+      key,o.id,txn,now,String(o.amount),ref,o.id,key)
   ]);
   return !!payment.meta.changes;
-}
-export async function approveTransfer(o:any,admin:any,b:any,reason:string,ctx:any){
-  if(!['pending','review','expired'].includes(o.state)||b.confirm!==o.id||b.amount!==o.amount)
-    ctx.fail('Đối chiếu lại số tiền và mã đơn.',409);
-  const ref=ctx.str(b.reference,4,100).toUpperCase();
-  if(!/^[A-Z0-9._/-]+$/.test(ref))ctx.fail('Mã giao dịch ngân hàng không hợp lệ.');
-  if(await q("SELECT 1 FROM payment_events WHERE kind='BANK_IN' AND reference=? AND (amount<>? OR (invoice<>? AND invoice<>'unknown' AND EXISTS(SELECT 1 FROM orders WHERE id=payment_events.invoice)))",ref,String(o.amount),o.id).first())
-    ctx.fail('Mã giao dịch gắn với số tiền hoặc đơn khác. Hãy kiểm tra lại sao kê.',409);
-  if(!await settle(o,admin.id,'manual:'+ref,ref,Date.now(),reason,true))ctx.fail('Đơn đã được xử lý hoặc mã giao dịch đã được dùng.',409);
-  return ctx.json({ok:true});
 }
 
 export async function bankWebhook(req:Request,ctx:any){
   const key=secret(),ts=req.headers.get('X-SePay-Timestamp')||'',signature=req.headers.get('X-SePay-Signature')||'';
   if(!key||req.method!=='POST'||new URL(req.url).protocol!=='https:'||!/^\d{10}$/.test(ts)||Math.abs(Number(ts)*1000-Date.now())>300000||
     !/^sha256=[a-f\d]{64}$/i.test(signature)||Number(req.headers.get('Content-Length'))>65536)return ctx.fail('Không được phép.',403);
-  const body=await req.text(),enc=new TextEncoder();
+  const body=await req.arrayBuffer(),enc=new TextEncoder();
+  if(body.byteLength>65536)return ctx.fail('Thông báo quá lớn.',413);
+  const prefix=enc.encode(ts+'.'),signed=new Uint8Array(prefix.length+body.byteLength);
+  signed.set(prefix);signed.set(new Uint8Array(body),prefix.length);
   const k=await crypto.subtle.importKey('raw',enc.encode(key),{name:'HMAC',hash:'SHA-256'},false,['verify']);
   const sig=Uint8Array.from(signature.slice(7).match(/../g)!,s=>parseInt(s,16));
-  if(body.length>65536||!await crypto.subtle.verify('HMAC',k,sig,enc.encode(ts+'.'+body)))return ctx.fail('Chữ ký không hợp lệ.',403);
+  if(!await crypto.subtle.verify('HMAC',k,sig,signed))return ctx.fail('Chữ ký không hợp lệ.',403);
   let tx;
-  try{tx=JSON.parse(body)}catch{return ctx.fail('Dữ liệu không hợp lệ.')}
-  if(!tx)return ctx.fail('Thiếu giao dịch.');
+  try{tx=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body))}catch{return ctx.fail('Dữ liệu không hợp lệ.')}
+  if(!tx||typeof tx!=='object')return ctx.fail('Thiếu giao dịch.');
   if(!Number.isSafeInteger(tx.id)||tx.id<=0||!Number.isSafeInteger(tx.transferAmount)||tx.transferAmount<=0)ctx.fail('Giao dịch không hợp lệ.');
   const ok=()=>ctx.json({success:true});
   if(tx.transferType!=='in')return ok();
-  const codes=[...new Set([tx.content,tx.code].flatMap(v=>String(v||'').toUpperCase().match(/CCG[A-F0-9]{20}(?![A-Z0-9])/g)||[]))];
+  const codes=[...new Set([tx.content,tx.code].flatMap(v=>(typeof v==='string'?v:'').toUpperCase().match(/CCG[A-F0-9]{20}(?![A-Z0-9])/g)||[]))];
   const invoice=codes.length===1?codes[0]:'',o=invoice?await orderById(invoice):null;
   const id=String(tx.id),ref=String(tx.referenceCode||'').trim().toUpperCase()||'SEPAY-'+id;
   if(await q('SELECT 1 FROM payment_events WHERE id=?','bank:'+id).first())return ok();
@@ -210,15 +196,15 @@ export async function bankWebhook(req:Request,ctx:any){
   if(!o||o.environment!==bankSource){await log('Không khớp mã đơn').run();return ok()}
   if(await q('SELECT 1 FROM payments WHERE txn=? AND invoice=?','bank:'+id,invoice).first())return ok();
   const payee=await payeeOf(o);
-  const paid=/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(tx.transactionDate)?Date.parse(tx.transactionDate.replace(' ','T')+'+07:00'):NaN;
-  let mismatch=!payee.auto?'Đơn đối soát thủ công':
+  const paid=typeof tx.transactionDate==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(tx.transactionDate)?Date.parse(tx.transactionDate.replace(' ','T')+'+07:00'):NaN;
+  let mismatch=payee.auto!==true?'Đơn cũ chưa bật SePay':
     tx.accountNumber!==payee.account||String(tx.gateway).toLowerCase()!==payee.bank.toLowerCase()?'Sai ngân hàng hoặc tài khoản nhận':
     tx.transferAmount!==o.amount||o.currency!=='VND'?'Sai số tiền':
     !Number.isFinite(paid)||paid<o.created-1000||paid>o.expires||paid>Date.now()+60000?'Ngoài thời hạn đơn':
     ref.length>100?'Mã giao dịch quá dài':
     o.state==='paid'||o.state==='refunded'?'Có thêm khoản chuyển cho đơn đã thu':
     o.state!=='pending'||o.expires<=Date.now()?'Đơn đã đóng hoặc cần kiểm tra':'';
-  if(!mismatch&&await settle(o,'sepay:bank',id,ref,paid,'SePay '+id)){
+  if(!mismatch&&await settle(o,id,ref,paid)){
     return ok();
   }
   if(await q('SELECT 1 FROM payments WHERE txn=? AND invoice=?','bank:'+id,invoice).first())return ok();

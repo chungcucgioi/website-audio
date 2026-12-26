@@ -1,6 +1,7 @@
 # Nghe Audio
 
-Xem [bảo mật chủ sở hữu](docs/OWNER-SECURITY.md) để đăng ký Passkey, lưu mã dự phòng, đóng phiên và cộng tác trên bản thử.
+Xem [bảo mật chủ sở hữu](docs/OWNER-SECURITY.md) để quản lý thiết bị đăng nhập và kiểm tra hoạt động quản trị.
+Xem [cách cấu hình SePay](docs/CHUNG-CUC-GIOI.md#mở-bán-hội-viên-qua-sepay) để bật thanh toán hội viên tự động.
 
 Khi dựng một website mới, xem [cách tạo quản trị viên đầu tiên](docs/NEW-SITE.md) và [các bước kiểm tra trước khi sử dụng](docs/NEW-SITE-VERIFICATION.md).
 

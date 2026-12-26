@@ -5,11 +5,9 @@ import {Download,HandHeart,RefreshCw} from 'lucide-react';
 
 type Props = {
   available?: boolean;
-  admin: boolean;
-  actions: { go: (path:string)=>void };
 };
 
-export function DonateDialog({available,admin,actions}:Props){
+export function DonateDialog({available}:Props){
   const [state,setState]=useState<'loading'|'ready'|'error'>('loading');
   const [attempt,setAttempt]=useState(0);
   const qr='/api/donate/qr';
@@ -30,7 +28,6 @@ export function DonateDialog({available,admin,actions}:Props){
       </>}
     </>:<>
       <p>Chung Cực Giới chưa có mã QR nhận ủng hộ. Cảm ơn bạn đã quan tâm!</p>
-      {admin&&<button className="button secondary" onClick={()=>actions.go('/quan-tri/hoi-vien')}>Cập nhật QR hội viên</button>}
     </>}
   </div>;
 }

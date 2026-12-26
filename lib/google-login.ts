@@ -27,7 +27,7 @@ export async function googleRoute(req:Request,ctx:any){
   const clientId=await googleClient();
   if(!clientId)fail('Đăng nhập Google chưa được cấu hình.',503);
   const u=await ctx.user(req);
-  if(u?.role==='admin')fail('Dùng mật khẩu quản trị và Passkey để đăng nhập.',403);
+  if(u?.role==='admin')fail('Dùng mật khẩu quản trị để đăng nhập.',403);
   const now=Date.now(),purpose=u?'link':'login';
   if(path.endsWith('/challenge')){
     const id=uid(),nonce=uid();

@@ -142,7 +142,7 @@ export function AccountCenter({section,data,actions,reload,notify,logout,onPassw
       <section className="panel account-page">
         <ProfileEditor inline user={u} reload={reload} notify={notify} logout={logout} onPasswordChanged={onPasswordChanged}/>
         {!admin&&<GoogleLogin data={data} done={async()=>{await reload();notify('Đã liên kết Google.')}}/>}
-        {admin?<a className="text-button recovery-link" href="/tai-khoan/bao-mat" onClick={e=>actions.link(e,'/tai-khoan/bao-mat')}><LockKeyhole size={16}/>Quản lý Passkey và thiết bị</a>:u.password_set!==0&&<button type="button" className="text-button recovery-link" onClick={()=>actions.modal({type:'recovery'})}>Tạo mã dự phòng cho tài khoản</button>}
+        {admin?<a className="text-button recovery-link" href="/tai-khoan/bao-mat" onClick={e=>actions.link(e,'/tai-khoan/bao-mat')}><LockKeyhole size={16}/>Quản lý thiết bị đăng nhập</a>:u.password_set!==0&&<button type="button" className="text-button recovery-link" onClick={()=>actions.modal({type:'recovery'})}>Tạo mã dự phòng cho tài khoản</button>}
       </section>
     </>}
   </div>

@@ -1,20 +1,10 @@
 # Bảo mật chủ sở hữu
 
-## Bật Passkey
+## Đăng nhập và quản lý phiên
 
-1. Truy cập trực tiếp tên miền HTTPS của website bằng trình duyệt trên thiết bị cá nhân. Đăng nhập bằng mật khẩu quản trị. Sau khi nâng cấp, phiên quản trị cũ cần đăng nhập lại.
-2. Vào **Tài khoản → Bảo mật** ở `/tai-khoan/bao-mat`. Nhập tên để nhận diện thiết bị và mật khẩu hiện tại. Chọn **Thiết lập Passkey**.
-3. Tạo khóa theo hướng dẫn của hệ điều hành rồi chọn **Xác nhận Passkey**. Nếu chưa xác nhận, khóa mới chưa có hiệu lực. Không chia sẻ mật khẩu, mã PIN thiết bị hoặc mã dự phòng.
-4. Lưu 10 mã dự phòng ngoại tuyến ở nơi riêng tư trước khi đóng màn hình. Đăng ký thêm một khóa trên thiết bị độc lập. Thử đăng nhập trong cửa sổ riêng bằng mật khẩu và Passkey trước khi cất khóa dự phòng.
-
-Website chỉ cho phép một người dùng mang vai trò quản trị. Người nghe vẫn đăng nhập như bình thường. Google không cấp phiên quản trị. Mã khôi phục mật khẩu cũ của chủ sở hữu hết hiệu lực khi kích hoạt Passkey.
-
-## Mất thiết bị hoặc phát hiện đăng nhập lạ
-
-- Nếu còn một khóa khác, đăng nhập bằng khóa đó. Trong **Bảo mật**, gỡ khóa bị mất, kiểm tra các thiết bị và tạo bộ mã dự phòng mới.
-- Nếu mất toàn bộ khóa, đăng nhập bằng mật khẩu quản trị, chọn **Mất Passkey? Dùng mã dự phòng** ở bước xác nhận. Nhập một mã, tạo khóa mới và xác nhận. Khi thành công, hệ thống thu hồi tất cả khóa, mã và phiên cũ. Lưu lại bộ mã mới.
-- Mã dự phòng cần đi kèm mật khẩu. Mã chỉ dùng để thay khóa. Nếu mất cả mật khẩu lẫn phương thức xác minh, không có đường khôi phục tự động cho quản trị viên.
-- Khóa gắn với tên miền. Trước khi chuyển tên miền, kiểm tra việc đăng nhập và lưu mã dự phòng. Không bỏ môi trường cũ khi chưa xác nhận quyền quản lý ở đích.
+- Dùng tên tài khoản quản trị và mật khẩu hiện tại trên đúng tên miền HTTPS. Tài khoản từng đăng ký khóa thiết bị cũng đăng nhập theo cách này. Đăng nhập Google và mã khôi phục của người nghe không cấp quyền quản trị.
+- Dùng mật khẩu riêng cho tài khoản quản trị và lưu trong trình quản lý mật khẩu. Đổi mật khẩu sẽ đóng mọi phiên. Hãy kiểm tra quyền truy cập trước khi đăng xuất thiết bị cuối cùng.
+- Ứng dụng đã ngừng đăng ký, xác minh và khôi phục bằng khóa thiết bị. Các bảng cũ vẫn ở D1 để tương thích với lịch sử migration. Website không thể xóa khóa đã lưu trong thiết bị của bạn.
 - Phiên quản trị hết hạn sau 15 phút không tương tác hoặc tối đa 8 giờ. Nghe audio nền không gia hạn phiên. Mở **Tài khoản → Bảo mật** để xem 30 sự kiện gần nhất, địa chỉ IP nếu có và đóng từng phiên hoặc mọi phiên. Khi website đang mở, ứng dụng kiểm tra phiên khác định kỳ. Thông báo này chỉ hiện trong ứng dụng.
 
 ## Làm việc cùng lập trình viên
@@ -27,4 +17,4 @@ Website chỉ cho phép một người dùng mang vai trò quản trị. Ngườ
 
 ## Nâng cấp cơ sở dữ liệu
 
-Áp dụng migration `0023_owner_security.sql` sau `0022_story_view_days.sql` đúng một lần. Chỉ mục duy nhất giới hạn số tài khoản quản trị. Nếu dữ liệu nhập có nhiều quản trị viên, cần chủ sở hữu kiểm tra và xác định tài khoản hợp lệ trước khi nâng cấp. Không tự xóa hoặc hạ quyền người dùng. Sau khi đã bật Passkey, tránh quay về phiên bản ứng dụng không thực hiện xác minh hai bước.
+Áp dụng migration `0023_owner_security.sql` sau `0022_story_view_days.sql` đúng một lần. Chỉ mục duy nhất giới hạn số tài khoản quản trị. Nếu dữ liệu nhập có nhiều quản trị viên, cần chủ sở hữu kiểm tra và xác định tài khoản hợp lệ trước khi nâng cấp. Không tự xóa hoặc hạ quyền người dùng.

@@ -66,7 +66,7 @@ export function ConfirmPlan({data,actions:a,modal:m}:any){
   return <div className="cc-dialog"><h2>Xác nhận đăng ký</h2>
     <p>{planTitle(p.name)} · {p.days} ngày</p>
     {data.vipUntil>Date.now()&&<p className="notice">Gia hạn sẽ cộng thêm {p.days} ngày kể từ {date(data.vipUntil)}.</p>}
-    <p>{data.user?.username} · {p.sandbox===false?'Chuyển khoản ngân hàng':'SePay Sandbox'}</p>
+    <p>{data.user?.username} · {p.sandbox===false?'Thanh toán qua SePay':'SePay Sandbox'}</p>
     {e&&<strong>{m.story.title} · Tập {e.number} · {e.title}</strong>}
     {p.requireCode&&<div className="vip-coupon">
       <label htmlFor="vip-coupon">Mã giảm giá</label>
@@ -102,9 +102,9 @@ export function Receipt({data,modal:m,actions:a,reload}:any){
   const o=info?.order,c=info?.checkout;
   useEffect(()=>{
     if(o?.state!=='pending')return;
-    const timer=setInterval(()=>{if(!document.hidden&&!busy)void load()},12000);
+    const timer=setInterval(()=>{if(!document.hidden&&!busy)void load()},o.environment==='bank:v1'?5000:12000);
     return ()=>clearInterval(timer);
-  },[o?.state,busy,path]);
+  },[o?.state,o?.environment,busy,path]);
   const ep=o&&data.episodes.find((x:any)=>x.id===o.episode_id&&x.story_id===o.story_id);
   const paid=o?.state==='paid'&&o.end&&!o.revoked;
   if(o?.environment==='bank:v1'&&o.state==='pending')return <Transfer order={o} policy={info.policy} bank={info.transfer} actions={a} check={()=>load(true)} busy={busy} error={error}/>;
@@ -164,8 +164,7 @@ export function Membership({data,actions:a,reload,notify,admin=false,supportOnly
       if(params.action==='check')await api('orders/'+params.invoice+'/check',{});
       else{
         if(params.action==='refund'&&!window.confirm('Bạn đã hoàn tiền bên ngoài website? Ghi sổ sẽ thu hồi thời gian VIP còn lại của đơn '+params.invoice+'.'))return;
-        if(params.action==='approve'&&!window.confirm('Xác nhận đã nhận đúng tiền trên sao kê và cấp VIP cho đơn '+params.invoice+'?'))return;
-        await api(path,{...params,reason:f.get('reason'),reference:f.get('reference'),amount:Number(f.get('amount')),confirm:f.has('confirmed')?params.invoice:undefined});
+        await api(path,{...params,reason:f.get('reason'),confirm:f.has('confirmed')?params.invoice:undefined});
       }
       await reload();await refresh();notify('Đã ghi nhận.');form.reset();
     }catch(err:any){setError(err.message)}finally{setBusy(false)}
@@ -213,13 +212,7 @@ export function Membership({data,actions:a,reload,notify,admin=false,supportOnly
         {!admin?<button className="text-button" onClick={()=>o.environment==='bank:v1'?a.go(checkoutPath(o.id)):a.modal({type:'receipt',invoice:o.id})}><ReceiptText size={17}/>Xem đơn và trở lại tập</button>:<>
           {o.environment==='bank:v1'?<>
             <p>Chuyển khoản ngân hàng · {o.reference||'Chưa xác nhận'} · {o.days} ngày</p>
-            {['pending','review','expired'].includes(o.state)&&<form onSubmit={ev=>submit(ev,{action:'approve',invoice:o.id})}>
-              <label>Mã giao dịch trên sao kê<input name="reference" required minLength={4} maxLength={100}/></label>
-              <label>Số tiền thực nhận (đồng)<input type="number" name="amount" min={1} required/></label>
-              <label>Ghi chú đối soát<input name="reason" required minLength={5} maxLength={500}/></label>
-              <label><input name="confirmed" type="checkbox" required/> Tôi đã đối chiếu sao kê, đúng tài khoản nhận, số tiền và mã đơn.</label>
-              <button className="button" disabled={busy}>Xác nhận đã nhận tiền và cấp VIP</button>
-            </form>}</>:<form onSubmit={ev=>submit(ev,{action:'check',invoice:o.id})}><button className="text-button" disabled={busy}>Đối soát lại</button></form>}
+          </>:<form onSubmit={ev=>submit(ev,{action:'check',invoice:o.id})}><button className="text-button" disabled={busy}>Đối soát lại</button></form>}
           {(o.state==='paid'||o.state==='review'&&o.environment==='bank:v1'||o.environment!=='bank:v1'&&(o.reason||o.state==='review')||['pending','review'].includes(o.state)&&o.expires<Date.now())&&<form onSubmit={ev=>submit(ev,{invoice:o.id,action:new FormData(ev.currentTarget).get('action')})}>
             <select name="action" required defaultValue=""><option value="">Chọn xử lý</option>
               {o.state==='paid'&&<option value={o.end?'refund':'restore'}>{o.end?'Ghi nhận đã hoàn tiền và thu hồi kỳ này':'Cấp bù kỳ đã thu'}</option>}

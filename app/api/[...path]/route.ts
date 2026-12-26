@@ -1,4 +1,4 @@
-import {ownerLogin,ownerRoute,checkApproval} from '../../../lib/owner-security';
+import {ownerLogin,ownerRoute,auditOwnerAction} from '../../../lib/owner-security';
 import {googleClient,googleRoute} from '../../../lib/google-login';
 import {boundedPayload} from '../../../lib/traffic-guard';
 import {storyView} from '../../../lib/story-views';
@@ -46,7 +46,7 @@ const hash=async(s:string)=>hex(await crypto.subtle.digest('SHA-256',enc.encode(
 async function passwordHash(password:string,salt?:string){salt ||=hex(crypto.getRandomValues(new Uint8Array(16)).buffer);const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);return salt+':'+hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:100000,salt:new Uint8Array(salt.match(/../g)!.map(x=>parseInt(x,16)))},key,256))}
 async function verify(password:string,stored:string){const actual=await passwordHash(password,stored.split(':')[0]);let diff=actual.length^stored.length;for(let i=0;i<stored.length;i++)diff|=(actual.charCodeAt(i)||0)^stored.charCodeAt(i);return diff===0}
 const sessionId=async(req:Request)=>hash(sessionToken(req)||'');
-async function user(req:Request){const token=sessionToken(req);if(!token)return null;return db().prepare(`SELECT u.id,u.username,u.email,u.role,u.all_access,u.full_name,u.phone,u.avatar_key,u.avatar_url,u.updated,u.google_sub,u.password_set FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires>? AND u.archived_at IS NULL AND (u.role<>'admin' OR (s.active>? AND (s.assurance=1 OR NOT EXISTS (SELECT 1 FROM owner_keys WHERE user_id=u.id))))`).bind(await hash(token),Date.now(),Date.now()-900000).first<any>()}
+async function user(req:Request){const token=sessionToken(req);if(!token)return null;return db().prepare(`SELECT u.id,u.username,u.email,u.role,u.all_access,u.full_name,u.phone,u.avatar_key,u.avatar_url,u.updated,u.google_sub,u.password_set FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires>? AND u.archived_at IS NULL AND (u.role<>'admin' OR (s.active>?))`).bind(await hash(token),Date.now(),Date.now()-900000).first<any>()}
 async function required(req:Request,admin=false){const u=await user(req);if(!u)fail('Vui lòng đăng nhập để tiếp tục.',401);if(admin&&u.role!=='admin')fail('Chỉ quản trị viên được thực hiện thao tác này.',403);return u}
 async function allowed(u:any,e:any){
  if(!u||(!e.published&&u.role!=='admin')||!e.bytes)return false;
@@ -106,7 +106,7 @@ async function state(req:Request, retry=true):Promise<Response>{
  return json({renewAfter,googleClientId:await googleClient(),googleManaged:admin&&!!env.GOOGLE_CLIENT_ID,plan:offer,membership,vipUntil:membership?.until||0,revision:rev[0]?.value||0,user:u?shapeUser(u):null,stories:stories.map(shapeStory),episodes:eps.map(e=>({...e,title:admin?cleanEpisodeTitle(e.title):listenerTitle(e),segments:parseSegments(e).map(p=>({duration:p.duration,bytes:p.bytes,mime:p.mime,title:admin?cleanEpisodeTitle(p.title):undefined})),...permission(e)})),grants,progress,favorites:favorites.map(f=>f.story_id),people:people.filter(x=>x.archived_at==null).map(shapeUser),trashedUsers:people.filter(x=>x.archived_at!=null).sort((a,b)=>b.archived_at-a.archived_at).map(shapeUser),allGrants,genres:genres.map(g=>g.name),trash:trash.map(shapeStory),deletedEpisodes:deletedEpisodes.map(e=>({...e,title:cleanEpisodeTitle(e.title)})),activeUploads,storyViewers,notificationUnread:await unreadNotifications(u)})
 }
 
-// Listeners keep a rolling idle window. Passkeys and owner sessions use their
+// Listeners keep a rolling idle window. Owner sessions use their
 // own, shorter limits. A legacy 30-day session becomes eligible immediately.
 const day=86_400_000,listenerWindow=365*day;
 function listenerCookie(token:string,seconds:number){
@@ -199,7 +199,7 @@ if(req.body){
   req=bounded;
 }
 const context={hash,sessionToken,sessionId,clearCookie,genreKey,json,fail,str,required,user,verify,passwordHash,uid,episode,canViewStory,findVisibleStory,createSession,allowed};
-const approval=await checkApproval(req,context);if(approval)return approval;
+await auditOwnerAction(req,context);
 if(path[0]==='auth'&&path[1]==='owner'&&path.length===3)return await ownerRoute(req,context,path[2]);
 if(path[0]==='site-avatar'||(path[0]==='admin'&&path[1]==='site-avatar'))return json({error:'Không tìm thấy chức năng.'},404);
 if(path[1]==='google'){const google=await googleRoute(req,context);if(google)return google;return json({error:'Không tìm thấy chức năng.'},404)}
@@ -229,7 +229,7 @@ const access=await accountAccess(req,u,context);
 if(access){committed();return access}
 if(url.pathname==='/api/auth/renew'&&req.method==='POST')return await renewListener(req,u);
 if(path[0]==='auth'&&path[1]==='logout'&&req.method==='POST'){const token=sessionToken(req);if(token)await db().prepare('DELETE FROM sessions WHERE id=?').bind(await hash(token)).run();return json({ok:true},200,{'Set-Cookie':clearCookie})}
-if(path[0]==='auth'&&path[1]==='password'&&req.method==='POST'){const b=await req.json() as any;if(typeof b.password!=='string'||b.password.length<12||b.password.length>128)fail('Mật khẩu mới cần có từ 12 đến 128 ký tự.');const saved=await db().prepare('SELECT password,password_set FROM users WHERE id=?').bind(u.id).first<any>();if(!saved.password_set)fail('Liên hệ quản trị viên để thiết lập mật khẩu cho tài khoản này.',409);if(typeof b.current!=='string'||!await verify(b.current,saved.password))fail('Mật khẩu hiện tại chưa đúng.',401);await db().batch([db().prepare('UPDATE users SET password=? WHERE id=?').bind(await passwordHash(b.password),u.id),db().prepare('DELETE FROM account_recovery WHERE user_id=?').bind(u.id),db().prepare('DELETE FROM owner_challenges WHERE user_id=?').bind(u.id),db().prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)]);return json({ok:true},200,{'Set-Cookie':clearCookie})}
+if(path[0]==='auth'&&path[1]==='password'&&req.method==='POST'){const b=await req.json() as any;if(typeof b.password!=='string'||b.password.length<12||b.password.length>128)fail('Mật khẩu mới cần có từ 12 đến 128 ký tự.');const saved=await db().prepare('SELECT password,password_set FROM users WHERE id=?').bind(u.id).first<any>();if(!saved.password_set)fail('Liên hệ quản trị viên để thiết lập mật khẩu cho tài khoản này.',409);if(typeof b.current!=='string'||!await verify(b.current,saved.password))fail('Mật khẩu hiện tại chưa đúng.',401);await db().batch([db().prepare('UPDATE users SET password=? WHERE id=?').bind(await passwordHash(b.password),u.id),db().prepare('DELETE FROM account_recovery WHERE user_id=?').bind(u.id),db().prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)]);return json({ok:true},200,{'Set-Cookie':clearCookie})}
 if(path[0]==='favorite'&&req.method==='POST'){const b=await req.json() as any;const s=await findVisibleStory(u,str(b.storyId));if(!s)fail('Không tìm thấy truyện.',404);if(b.active)await db().prepare('INSERT OR IGNORE INTO favorites(user_id,story_id,created) VALUES(?,?,?)').bind(u.id,b.storyId,Date.now()).run();else await db().prepare('DELETE FROM favorites WHERE user_id=? AND story_id=?').bind(u.id,b.storyId).run();return json({ok:true})}
 if(path[0]==='admin'&&path[1]==='genres'&&req.method==='POST'){
  const b=await req.json() as any,name=str(b.name,1,60).replace(/\s+/g,' ');if(name.includes(','))fail('Tên thể loại không được chứa dấu phẩy.');const key=genreKey(name);if(await db().prepare('SELECT key FROM genres WHERE key=?').bind(key).first())fail('Thể loại đã tồn tại. Không thể thêm trùng.',409);

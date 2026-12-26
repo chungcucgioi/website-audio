@@ -1,7 +1,6 @@
 'use client';
-import React,{useEffect,useRef,useState} from 'react';
-import {Check,Copy,Crown,Download,Landmark,RefreshCw,ShieldCheck,Timer,Upload,X} from 'lucide-react';
-import {requestJSON} from '../lib/request-json';
+import React,{useEffect,useState} from 'react';
+import {Check,Copy,Crown,Landmark,RefreshCw,ShieldCheck,Timer,X} from 'lucide-react';
 import {discountPercent,refundPolicy} from '../lib/vip-offer';
 import {api} from './shared';
 
@@ -47,10 +46,11 @@ function TierEditor({tier:p,index:i}:any){
 function WebhookSettings({ready}:{ready:boolean}){
   const [origin,setOrigin]=useState('');
   useEffect(()=>setOrigin(location.origin),[]);
-  return <fieldset className="vip-hook"><legend>Thông báo thanh toán SePay</legend>
-    <dl><CopyRow label="Đường dẫn webhook trên tên miền hiện tại" value={origin+'/api/payments/bank/webhook'}/></dl>
-    <small>{ready?'Máy chủ đã có khóa ký. Vẫn cần thử nhận thông báo từ SePay.':'Chưa có khóa SEPAY_BANK_WEBHOOK_SECRET. Hiện chỉ có thể duyệt thủ công.'}</small>
-    <small>Khi đổi tên miền, mở lại trang này trên miền mới. Sao chép URL vào webhook tiền vào của SePay, chọn HMAC-SHA256 và kiểm thử trước khi ngừng dùng miền cũ.</small>
+  return <fieldset className="vip-hook"><legend>Webhook SePay</legend>
+    <strong className={ready?'vip-ready':'form-error'}>{ready?'Đã có khóa ký trên máy chủ':'Thiếu khóa ký · Chưa thể mở bán'}</strong>
+    <dl><CopyRow label="URL nhận giao dịch tiền vào" value={origin+'/api/payments/bank/webhook'}/></dl>
+    <small>Trong SePay, chọn tài khoản nhận tiền, giao dịch tiền vào và HMAC-SHA256. Lưu cùng khóa ký trong biến bí mật SEPAY_BANK_WEBHOOK_SECRET của Worker.</small>
+    <small>Gửi thử webhook trên SePay và kiểm tra phản hồi trước khi mở bán. Khi đổi tên miền, hãy cập nhật URL.</small>
   </fieldset>
 }
 
@@ -68,7 +68,7 @@ export function Catalog({data,actions:a,pending,renew}:any){
     <header><span className="vip-kicker"><Crown size={19}/>Hội viên</span>
       <h1>Chọn thời hạn hội viên</h1>
       <p>{scopeNote}</p>
-      <p>{p.selling?p.sandbox?'Chế độ thử nghiệm. Không chuyển tiền thật.':'Thanh toán một lần. Khi gia hạn, thời gian còn lại của bạn được giữ nguyên.':
+      <p>{p.selling?p.sandbox?'Chế độ thử nghiệm. Không chuyển tiền thật.':'Thanh toán một lần qua SePay. Hội viên được kích hoạt tự động khi nhận đủ tiền. Gia hạn sẽ cộng thêm ngày vào thời hạn còn lại.':
         p.draft?'Giá dự kiến. Các gói chưa mở bán.':'Tạm ngừng nhận đơn mới. Quyền nghe đã cấp vẫn được giữ.'}</p>
     </header>
     {pending&&<div className="vip-pending"><span>{pending.state==='review'?'Đơn đang được đối soát':'Bạn có đơn đang chờ thanh toán'} · {money(pending.amount)}</span>
@@ -90,85 +90,44 @@ export function Catalog({data,actions:a,pending,renew}:any){
 }
 
 export function CatalogEditor({config,available,onSave}:any){
-  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState('');
-  const [removeQr,setRemove]=useState(false),fileRef=useRef<HTMLInputElement>(null);
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const payee=config.payee;
-  const [dynamic,setDynamic]=useState(!!payee.dynamic),[test,setTest]=useState(''),[testing,setTesting]=useState(false);
-  useEffect(()=>()=>{if(test)URL.revokeObjectURL(test)},[test]);
-  async function testQR(form:HTMLFormElement){
-    const f=new FormData(form);
-    setTesting(true);setTest('');setError('');
-    try{
-      const r=await fetch('/api/admin/membership/preview-qr',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({bank:f.get('bank'),account:f.get('account')}),signal:AbortSignal.timeout(12000)});
-      if(!r.ok||!r.headers.get('Content-Type')?.startsWith('image/'))throw new Error();
-      setTest(URL.createObjectURL(await r.blob()));
-    }catch{setError('Không tạo được mã mẫu. Kiểm tra tên ngân hàng, số tài khoản và kết nối.')}
-    finally{setTesting(false)}
-  }
-  const url=preview||(!removeQr&&payee.qr?'/api/admin/membership/qr?v='+config.revision:'');
-  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview)},[preview]);
   async function save(e:React.FormEvent<HTMLFormElement>){
     e.preventDefault();if(busy)return;
     const f=new FormData(e.currentTarget),enabled=f.has('enabled');
     const plans=config.plans.map((_:any,i:number)=>({name:f.get('name'+i),price:Number(f.get('price'+i)),
       salePrice:f.get('sale'+i)?Number(f.get('sale'+i)):null,requireCode:f.has('requireCode'+i),code:f.get('code'+i),days:Number(f.get('days'+i)),scope:f.get('scope'+i),active:f.has('active'+i)}));
-    const settings={plans,policy:f.get('policy'),dynamic:f.has('dynamic'),revision:config.revision,bank:f.get('bank'),account:f.get('account'),holder:f.get('holder'),auto:f.has('auto'),enabled,removeQr,confirmed:f.has('confirmed'),reason:f.get('reason')};
+    const settings={plans,policy:f.get('policy'),revision:config.revision,bank:f.get('bank'),account:f.get('account'),holder:f.get('holder'),enabled,confirmed:f.has('confirmed'),reason:f.get('reason')};
     if(enabled&&!window.confirm('Lưu cấu hình nhận chuyển khoản vào '+settings.bank+' · '+settings.account+' cho các đơn mới?'))return;
-    const body=new FormData();body.set('settings',JSON.stringify(settings));
-    if(fileRef.current?.files?.[0])body.set('qr',fileRef.current.files[0]);
     setBusy(true);setError('');
     try{
-      await requestJSON('/api/admin/membership/catalog',{method:'POST',body},{timeoutMs:45000});
+      await api('admin/membership/catalog',settings);
       await onSave();
     }catch(e:any){setError(e.message)}finally{setBusy(false)}
   }
-  return <details className="vip-editor" open={config.revision==='draft'}>
-    <summary>Gói VIP và thanh toán QR</summary>
-    <p>{scopeNote} Các dòng quyền lợi là nội dung giới thiệu, không đổi quyền nghe từng tập.</p>
+  return <details className="vip-editor" open={config.revision==='draft'||!config.webhookReady||!config.enabled}>
+    <summary>Gói hội viên và thanh toán SePay</summary>
     <form onSubmit={save}>
+      <div className="vip-bank-editor">
+        <fieldset><legend><Landmark size={18}/> Tài khoản đã liên kết SePay</legend>
+          <label>Ngân hàng<input name="bank" maxLength={80} defaultValue={payee.bank} placeholder="Ví dụ Vietcombank"/></label>
+          <small>Nhập đúng tên ngân hàng trong trường gateway của webhook SePay.</small>
+          <label>Số tài khoản<input name="account" maxLength={34} autoComplete="off" defaultValue={payee.account}/></label>
+          <label>Chủ tài khoản<input name="holder" maxLength={100} defaultValue={payee.holder}/></label>
+        </fieldset>
+        <WebhookSettings ready={config.webhookReady}/>
+      </div>
+      <p>{scopeNote} Mỗi đơn có một mã VietQR riêng, tạo tự động từ thông tin tài khoản nhận, số tiền và mã đơn.</p>
       <div className="vip-fields">
         {config.plans.map((p:any,i:number)=><TierEditor key={i} tier={p} index={i}/>)}
       </div>
-      <fieldset className="vip-bank-editor"><legend><Landmark size={18}/> Tài khoản nhận tiền</legend>
-        <div>
-          <label>Ngân hàng<input name="bank" disabled={testing} onChange={()=>setTest('')} maxLength={80} defaultValue={payee.bank} placeholder="Tên ngân hàng theo SePay"/></label>
-          <label>Chủ tài khoản<input name="holder" maxLength={100} defaultValue={payee.holder}/></label>
-          <label>Số tài khoản<input name="account" disabled={testing} onChange={()=>setTest('')} maxLength={34} autoComplete="off" defaultValue={payee.account}/></label>
-        </div>
-        <div>
-          {url&&<><img src={url} width="150" height="150" alt="Mã QR nhận tiền"/>
-            <button type="button" className="text-button danger" onClick={()=>{
-              if(!window.confirm('Gỡ ảnh QR khỏi Donate và các đơn hội viên mới?'))return;
-              if(fileRef.current)fileRef.current.value='';setRemove(true);setPreview('');
-            }}><X size={16}/>Gỡ ảnh QR</button></>}
-          <label><span><Upload size={16}/> Ảnh QR ngân hàng</span>
-            <input type="file" ref={fileRef} accept="image/png,image/jpeg,image/webp" onChange={ev=>{
-              const f=ev.target.files?.[0];setError('');
-              if(f&&f.size>2*1024*1024){ev.target.value='';setError('Ảnh QR tối đa 2 MB.');setPreview('');return}
-              setPreview(f?URL.createObjectURL(f):'');if(f)setRemove(false);
-            }}/>
-          </label>
-          <small>Ảnh QR này cũng hiển thị công khai khi bấm Donate trên trang truyện, kể cả khi tạm ngừng bán VIP. Dùng QR tĩnh không ghi sẵn số tiền hoặc nội dung. PNG, JPG, WebP tối đa 2 MB.</small>
-        </div>
-      </fieldset>
-      <label><input type="checkbox" name="dynamic" checked={dynamic} disabled={testing} onChange={e=>{setDynamic(e.target.checked);setTest('')}}/> Tạo VietQR động theo từng đơn</label>
-      <small>Khi bật, máy chủ gửi ngân hàng, số tài khoản nhận, số tiền và mã đơn đến vietqr.app của SePay để tạo ảnh. Nhập tên ngân hàng khớp trường gateway của SePay. Ảnh tải lên vẫn dùng cho Donate.</small>
-      {dynamic&&<div className="vip-test-qr">
-        <button className="button secondary small" type="button" disabled={testing||busy} onClick={e=>testQR(e.currentTarget.form!)}>{testing?'Đang tạo…':'Tạo QR để quét thử'}</button>
-        {test&&<><img src={test} width={210} height={210} alt="QR mẫu 1.000 đồng, chỉ quét thử"/>
-          <strong>Chỉ quét để đối chiếu, không xác nhận chuyển tiền.</strong>
-          <small>Kiểm tra đúng người nhận, 1.000 đồng và nội dung CCGTEST. Mã mẫu không tạo đơn hay cấp VIP.</small></>}
-      </div>}
-      <WebhookSettings ready={config.webhookReady}/>
-      <label><input type="checkbox" name="auto" disabled={!config.webhookReady&&!payee.auto} defaultChecked={payee.auto}/> Tự xác nhận qua SePay</label>
       <label>Chính sách hoàn tiền<textarea name="policy" required rows={6} minLength={5} maxLength={2000} defaultValue={config.policy||refundPolicy}/></label>
-      <label><input type="checkbox" name="enabled" defaultChecked={config.enabled}/> Mở bán và nhận chuyển khoản thật</label>
+      <label><input type="checkbox" name="enabled" disabled={!config.webhookReady} defaultChecked={!!config.webhookReady&&config.enabled}/> Mở bán qua SePay</label>
       {!available&&<p>Cần phát hành ít nhất một tập audio đã khóa trong truyện công khai để nhận đơn.</p>}
-      <label><input type="checkbox" name="confirmed"/> Tôi đã quét thử QR và kiểm tra đúng người nhận, giá, quyền lợi trước khi mở bán.</label>
+      <label><input type="checkbox" name="confirmed"/> Tôi đã kiểm tra tài khoản, webhook và giá trước khi mở bán.</label>
       <label>Ghi chú thay đổi<input name="reason" required minLength={5} maxLength={300} placeholder="Nội dung lưu vào nhật ký"/></label>
       {error&&<p className="form-error" role="alert">{error}</p>}
-      <button className="button" disabled={busy||testing}>{busy?'Đang lưu…':'Lưu gói và thanh toán'}</button>
+      <button className="button" disabled={busy}>{busy?'Đang lưu…':'Lưu cấu hình hội viên'}</button>
     </form>
   </details>;
 }
@@ -176,7 +135,7 @@ export function CatalogEditor({config,available,onSave}:any){
 function CopyRow({label,value}:{label:string,value:string}){
   const [status,setStatus]=useState('');
   return <div className="vip-copy"><div><dt>{label}</dt><dd>{value}</dd></div>
-    <button className="icon-button" aria-label={'Sao chép '+label.toLowerCase()} onClick={async()=>{
+    <button type="button" className="icon-button" aria-label={'Sao chép '+label.toLowerCase()} onClick={async()=>{
       try{await navigator.clipboard.writeText(value);setStatus('Đã sao chép')}catch{setStatus('Chọn dòng chữ để sao chép')}
     }}>{status==='Đã sao chép'?<Check size={18}/>:<Copy size={18}/>}</button>{status&&<small role="status">{status}</small>}
   </div>;
@@ -202,18 +161,19 @@ export function Transfer({order:o,policy,bank,actions:a,check,busy,error}:any){
           {o.listPrice>o.amount&&<><dt>Giá gốc</dt><dd><del>{money(o.listPrice)}</del> · Giảm {discountPercent(o.listPrice,o.amount)}</dd></>}
           <dt>Số tiền</dt><dd className="vip-amount">{money(o.amount)}</dd>
         </dl>
-        <p className="vip-timer"><Timer size={18}/>{left?'Còn '+due+' để thanh toán':'Đã hết hạn thanh toán'}</p>
-        <p>{bank?.auto?'Trang tự cập nhật khi nhận được xác nhận từ SePay.':'Quản trị viên kiểm tra sao kê trước khi cấp VIP.'}</p>
+        {bank&&left>0&&<p className="vip-payment-wait" role="status">Đang chờ SePay xác nhận. Trang sẽ tự cập nhật khi thanh toán thành công.</p>}
         <button className="button secondary" disabled={busy||stopping} onClick={check}><RefreshCw size={16}/>Kiểm tra trạng thái</button>
         <button className="text-button" onClick={()=>a.report(null,null,o.id)}>Liên hệ hỗ trợ</button>
         <details className="vip-policy"><summary>Chính sách hoàn tiền</summary><p className="vip-scope">{policy||refundPolicy}</p></details>
-        {(failure||error)&&<p role="alert" className="form-error">{failure||error}</p>}
+        {error&&<p role="alert" className="form-error">{error}</p>}
       </section>
       <section className="panel">
-        {bank&&left>0?<><h1>Quét QR để thanh toán</h1>
-          <p>{bank.dynamic?'QR đã điền sẵn số tiền và mã đơn. Đối chiếu thông tin trong ứng dụng ngân hàng trước khi xác nhận.':'Quét bằng ứng dụng ngân hàng. Nhập đúng số tiền và nội dung bên dưới.'}</p>
-          <div className="vip-qr"><img src={bank.qr} alt="Mã QR chuyển khoản" width="220" height="220" onError={()=>setFailure('Không hiện được QR. Hãy kiểm tra lại với quản trị viên.')}/></div>
-          <a className="text-button" download={'QR-'+o.id} href={bank.qr}><Download size={16}/>Tải mã QR</a>
+        {bank&&left>0?<><h1>Thanh toán qua SePay</h1>
+          <strong className="vip-total">{money(o.amount)} · {o.days} ngày</strong>
+          <p className="vip-timer"><Timer size={18}/>Còn {due} để thanh toán</p>
+          <p>Quét mã trong ứng dụng ngân hàng. Giữ nguyên số tiền và nội dung chuyển khoản.</p>
+          <div className="vip-qr"><img src={bank.qr} alt="Mã QR chuyển khoản" width="220" height="220" onError={()=>setFailure('Không tải được QR. Bạn có thể sao chép đúng thông tin chuyển khoản bên dưới.')}/></div>
+          {failure&&<p role="alert" className="form-error">{failure}</p>}
           <h3><Landmark size={18}/>{bank.bank}</h3>
           <dl><dt>Chủ tài khoản</dt><dd>{bank.holder}</dd>
             <CopyRow label="Số tài khoản" value={bank.account}/>
@@ -222,7 +182,7 @@ export function Transfer({order:o,policy,bank,actions:a,check,busy,error}:any){
           </dl>
           <p className="vip-note"><ShieldCheck size={18}/>Kiểm tra tên người nhận. Nếu đã chuyển tiền, vui lòng không chuyển lại.</p>
           <button className="text-button danger" disabled={busy||stopping} onClick={cancel}><X size={16}/>Hủy giao dịch</button></>:
-          <><h2>Đơn không còn nhận thanh toán</h2><p>Nếu đã chuyển khoản, vui lòng giữ mã đơn và liên hệ hỗ trợ. Không chuyển lại.</p></>}
+          <><h2>{left?'Đơn tạm ngừng nhận thanh toán':'Đã hết hạn thanh toán'}</h2><p>Nếu đã chuyển khoản, vui lòng giữ mã đơn và liên hệ hỗ trợ. Không chuyển lại.</p></>}
       </section>
     </div>
   </div>
