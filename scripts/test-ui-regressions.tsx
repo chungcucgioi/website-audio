@@ -294,9 +294,19 @@ await clickLink('/thu-vien');await clickLink('/truyen/mot-cau-chuyen--one');asse
   return Response.json({ok:true,count:ids.size});
  }});
  noSelection();
+ await hit('Ghi đè audio Tập 1');
+ assert.equal(control('Tệp thay thế cho Tập 1').props.type,'file');
+ assert(!control('Tệp thay thế cho Tập 1').props.multiple);
+ assert(button('Xác nhận ghi đè').props.disabled);
+ await press('Hủy ghi đè');
  await tick('Chọn Tập 1');
+ await press('Ghi đè audio');
+ assert(control('Tệp thay thế cho Tập 1'));
+ await press('Hủy ghi đè');
+ checks.push('Admin can replace one selected file from its row or the selection toolbar');
  assert(button(partial)&&!button(selectAll)&&!button(move));assert(!button('Ghép tập')&&!text().includes('Thay audio của tập')&&!text().includes('Quản lý nghe thử'));
  await press('Trang sau');await tick('Chọn Tập 101');
+ assert(!button('Ghi đè audio'));
  assert(button('Mở khóa đã chọn')&&button('Tải đã chọn'));
  assert(!button('Dành cho hội viên'));
  await clickSearch('101');await press(partial);
@@ -569,7 +579,7 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  location.pathname='/';location.search='';await mount();
  assert(!text().includes('Bảng xếp hạng')&&!text().includes('/bxh'));
  await profile();await clickLink('/tai-khoan');
- assert.deepEqual(navigationNames('Mục tài khoản'),['Thông tin cá nhân','Truyện yêu thích','Lịch sử nghe','Báo lỗi của tôi']);
+ assert.deepEqual(navigationNames('Mục tài khoản'),['Thông tin cá nhân','Truyện theo dõi','Lịch sử nghe','Báo lỗi của tôi']);
  await clickLink('/tai-khoan/yeu-thich');assert(text().includes('Bỏ lưu Sơn Hà'));
  await clickLink('/tai-khoan/lich-su');assert.equal(renderer.root.findAllByProps({className:'account-book'}).length,1);
  assert.equal(renderer.root.findByType('progress').props.value,17);assert(button('Nghe tiếp'));
@@ -705,9 +715,14 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  location.pathname='/';location.search='';await mount();
  const counts=()=>shelfNames.map(name=>control(name).findAllByType('article').length);
  assert.deepEqual(counts(),[6,6,6]);
- assert(shelf(shelfNames[0]).indexOf('Sơn Hà 0')<shelf(shelfNames[0]).indexOf('Sơn Hà 7'));
- assert(shelf(shelfNames[0]).includes('Sơn Hà 0'));
- checks.push('Editing an older audio episode promotes its story');
+ assert(!shelf(shelfNames[0]).includes('Sơn Hà 0'));
+ assert(shelf(shelfNames[0]).includes('Sơn Hà 7'));
+ await act(async()=>renderer.unmount());
+ fixture={...fixture,episodes:fixture.episodes.map((e:any,i:number)=>({...e,audio_activity:i===0?201:e.created}))};
+ await mount();
+ const recent=shelf(shelfNames[0]);
+ assert(recent.includes('Sơn Hà 0')&&recent.indexOf('Sơn Hà 0')<recent.indexOf('Sơn Hà 7'));
+ checks.push('Only new audio or an overwrite promotes a story, editorial timestamps do not');
  for(const name of shelfNames){
    for(const cover of control(name).findAllByType('img')){
      assert.equal(cover.props.loading,'lazy');
@@ -771,11 +786,15 @@ await act(async()=>renderer.unmount());blocked=false;storage.clear();location.pa
  assert.equal(renderer.root.findByProps({className:'image-preview'}).props.src,fixture.user.avatar_url);
  await clickLink('/');await clickLink('/truyen/mot-cau-chuyen--one');await audioTab();
  assert.equal(label(renderer.root.findByProps({className:'listen-state playable'})),'Nghe');
+ assert.match(renderer.root.findByProps({className:'episode-index'}).findByType('svg').props.className,/lucide-headphones/);
  await act(async()=>renderer.unmount());
  fixture={...fixture,membership:null,vipUntil:0,episodes:[{...fixture.episodes[0],allowed:false}]};
  location.pathname='/';await mount();
  await clickLink('/');await clickLink('/truyen/mot-cau-chuyen--one');await audioTab();
- assert(text().includes('YTB · Tập'));assert.equal(label(renderer.root.findByProps({className:'listen-state is-locked'})),'Đã khóa');
+ assert.equal(label(renderer.root.findByProps({className:'yt-mark'})),'YTB');
+ assert(!text().includes('Có trên YouTube'));
+ assert.match(renderer.root.findByProps({className:'episode-index'}).findByType('svg').props.className,/lucide-lock/);
+ assert.equal(label(renderer.root.findByProps({className:'listen-state is-locked'})),'Đã khóa');
  await act(async()=>renderer.root.findByProps({className:'episode-link'}).props.onClick({preventDefault(){}}));
  const modal=renderer.root.findByProps({role:'dialog'});
  assert(!/VIP [123]/.test(label(modal)));assert(label(modal).includes('Tập đã khóa'));assert.deepEqual(modal.findAllByType('option').map((item:any)=>label(item).split(' · ')[0]),['30 ngày','180 ngày','365 ngày']);

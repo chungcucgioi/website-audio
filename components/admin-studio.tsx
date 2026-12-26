@@ -15,12 +15,12 @@ import {updateLabel} from './home-shelves';
 
 const pages=[
   {key:'',label:'Tổng quan',icon:LayoutDashboard,group:'Quản trị'},
-  {key:'truyen',label:'Truyện & audio',icon:BookOpen,group:'Nội dung'},
+  {key:'truyen',label:'Kho truyện',icon:BookOpen,group:'Nội dung'},
   {key:'de-cu',label:'Truyện đề cử',icon:Star,group:'Nội dung'},
   {key:'the-loai',label:'Thể loại',icon:Tags,group:'Nội dung'},
   {key:'xuat-nhap',label:'Xuất nhập truyện',icon:ArrowLeftRight,group:'Nội dung'},
   {key:'nguoi-dung',label:'Người dùng',icon:Users,group:'Cộng đồng'},
-  {key:'hoi-vien',label:'Hội viên và đối soát',icon:Crown,group:'Cộng đồng'},
+  {key:'hoi-vien',label:'Hội viên',icon:Crown,group:'Cộng đồng'},
   {key:'ho-tro',label:'Yêu cầu hỗ trợ',icon:MessagesSquare,group:'Cộng đồng'},
   {key:'thung-rac',label:'Thùng rác',icon:Trash2,group:'Hệ thống'}
 ];

@@ -14,12 +14,12 @@ import {commitCatalogChange} from '../../../lib/catalog-revision';
 import {storyTransferRoute} from '../../../lib/story-transfer-route';
 import {playbackRoute} from '../../../lib/playback-session';
 import {chapterUploadRoute} from '../../../lib/chapter-uploads';
-import {fileTrashRoute} from '../../../lib/file-trash';
+import {fileTrashRoute,removeUnreferencedFiles} from '../../../lib/file-trash';
 import {chapterRoute} from '../../../lib/chapters';
 import {listeningRoute} from '../../../lib/listening-presence';
 import {byteRange,cachedAudio} from '../../../lib/media-stream';
 import {canViewStory,visibleSQL,visibleArgs,findVisibleStory} from '../../../lib/catalog-access';
-import {recordEpisodeEvent,notificationRoute,unreadNotifications} from '../../../lib/story-notifications';
+import {notificationRoute,unreadNotifications} from '../../../lib/story-notifications';
 import {cleanEpisodeTitle,episodeParts,parseSegments} from '../../../lib/audio-utils';
 import {featureRoute,catalogMutation,publicAvatar,safeImageURL,imageBytes} from '../../../lib/site-features';
 import { env } from 'cloudflare:workers';
@@ -64,7 +64,7 @@ async function state(req:Request, retry=true):Promise<Response>{
  const statements=[
  db().prepare("SELECT value FROM app_meta WHERE key='revision'"),
  db().prepare('SELECT s.*,(SELECT count(*) FROM comments c JOIN users u ON u.id=c.user_id AND u.archived_at IS NULL WHERE c.story_id=s.id AND c.deleted=0 AND c.id LIKE \'post:%\') AS commentCount,(SELECT round(avg(stars),1) FROM story_ratings r JOIN users u ON u.id=r.user_id AND u.archived_at IS NULL WHERE r.story_id=s.id) AS rating FROM stories s WHERE archived=0 AND '+scope+' ORDER BY s.created DESC,s.id').bind(...args),
- db().prepare('SELECT e.id,e.story_id,e.published,e.on_youtube,e.title,e.number,e.duration,e.bytes,e.mime,e.is_public,e.manual_order,e.created,e.updated,e.media_version,e.integrity_verified,e.segments FROM episodes e JOIN stories s ON e.story_id=s.id WHERE s.archived=0 AND e.deleted=0'+published+' AND '+scope+' ORDER BY e.number').bind(...args),
+ db().prepare('SELECT e.id,e.story_id,e.published,e.audio_activity,e.on_youtube,e.title,e.number,e.duration,e.bytes,e.mime,e.is_public,e.manual_order,e.created,e.updated,e.media_version,e.integrity_verified,e.segments FROM episodes e JOIN stories s ON e.story_id=s.id WHERE s.archived=0 AND e.deleted=0'+published+' AND '+scope+' ORDER BY e.number').bind(...args),
  u?db().prepare('SELECT g.story_id,g.episode_id FROM grants g JOIN stories s ON s.id=g.story_id WHERE g.user_id=? AND s.archived=0 AND (g.episode_id IS NULL OR EXISTS(SELECT 1 FROM episodes e WHERE e.id=g.episode_id AND e.published=1 AND e.deleted=0)) AND '+scope).bind(u.id,...args):none(),
  u?db().prepare('SELECT p.* FROM progress p JOIN episodes e ON e.id=p.episode_id JOIN stories s ON s.id=e.story_id WHERE p.user_id=? AND s.archived=0 AND e.deleted=0'+published+' AND '+scope+' ORDER BY p.playback_epoch DESC,p.sequence DESC,p.updated DESC LIMIT 500').bind(u.id,...args):none(),
  u?db().prepare('SELECT f.story_id FROM favorites f JOIN stories s ON s.id=f.story_id WHERE f.user_id=? AND s.archived=0 AND '+scope).bind(u.id,...args):none(),
@@ -75,7 +75,7 @@ async function state(req:Request, retry=true):Promise<Response>{
  admin?db().prepare('SELECT e.id,e.story_id,e.number,e.title,e.created,e.updated,e.deleted FROM episodes e JOIN stories s ON s.id=e.story_id WHERE e.deleted>0 AND s.archived=0 ORDER BY e.updated DESC'):none(),
  admin?db().prepare('SELECT id,story_id,title,number,size,created FROM uploads WHERE completed_episode_id IS NULL ORDER BY created'):none(),
  db().prepare('SELECT name FROM genres ORDER BY name COLLATE NOCASE'),
- u?db().prepare('SELECT all_access FROM users WHERE id=? AND archived_at IS NULL AND EXISTS(SELECT 1 FROM sessions WHERE user_id=? AND id=? AND expires>?)').bind(u.id,u.id,await hash(sessionToken(req)!),Date.now()):none(),
+ u?db().prepare('SELECT u.all_access,s.expires,s.started FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=? AND u.archived_at IS NULL AND s.user_id=? AND s.id=? AND s.expires>?').bind(u.id,u.id,await hash(sessionToken(req)!),Date.now()):none(),
  ];
  // Do not spend D1 statements on empty placeholders for anonymous visitors and non-admins.
  const results=await db().batch<any>(statements.filter((s):s is D1PreparedStatement=>s!==null));
@@ -96,10 +96,46 @@ async function state(req:Request, retry=true):Promise<Response>{
    status:s.status==='completed'?'completed':'ongoing',recommended:s.recommended===1,
    sample_key:undefined,sample_duration:s.sample_key&&(admin||s.visibility==='public')?s.sample_duration:null,hasSample:!!s.sample_key&&s.visibility==='public'&&!s.archived,author:undefined,description:undefined,visibility:admin?s.visibility:undefined,cover_key:undefined,cover_source_url:admin?s.cover_url:undefined,cover_url:s.cover_key?'/api/covers/'+s.id+'?v='+s.updated:s.cover_url});
  const shapeUser=(x:any)=>({...x,googleLinked:!!x.google_sub,google_sub:undefined,avatar_key:undefined,avatar_source_url:x.avatar_url,avatar_url:publicAvatar(x)});
- return json({googleClientId:await googleClient(),googleManaged:admin&&!!env.GOOGLE_CLIENT_ID,plan:offer,membership,vipUntil:membership?.until||0,revision:rev[0]?.value||0,user:u?shapeUser(u):null,stories:stories.map(shapeStory),episodes:eps.map(e=>({...e,title:admin?cleanEpisodeTitle(e.title):listenerTitle(e),segments:parseSegments(e).map(p=>({duration:p.duration,bytes:p.bytes,mime:p.mime,title:admin?cleanEpisodeTitle(p.title):undefined})),allowed:!!u&&!!e.bytes&&(included(e,membership)||!!e.is_public||admin||!!u.all_access||whole.has(e.story_id)||specific.has(e.id))})),grants,progress,favorites:favorites.map(f=>f.story_id),people:people.filter(x=>x.archived_at==null).map(shapeUser),trashedUsers:people.filter(x=>x.archived_at!=null).sort((a,b)=>b.archived_at-a.archived_at).map(shapeUser),allGrants,genres:genres.map(g=>g.name),trash:trash.map(shapeStory),deletedEpisodes:deletedEpisodes.map(e=>({...e,title:cleanEpisodeTitle(e.title)})),activeUploads,storyViewers,notificationUnread:await unreadNotifications(u)})
+ const permission=(e:any)=>{
+   const direct=!!u&&!!e.bytes&&(!!e.is_public||admin||!!u.all_access||whole.has(e.story_id)||specific.has(e.id));
+   const viaMembership=!direct&&!!u&&!!e.bytes&&included(e,membership);
+   return {allowed:direct||viaMembership,...(viaMembership?{allowedUntil:membership!.until}:{})};
+ };
+ const session=identity[0];
+ const renewAfter=u&&!admin&&session.expires?session.expires-listenerWindow+day:0;
+ return json({renewAfter,googleClientId:await googleClient(),googleManaged:admin&&!!env.GOOGLE_CLIENT_ID,plan:offer,membership,vipUntil:membership?.until||0,revision:rev[0]?.value||0,user:u?shapeUser(u):null,stories:stories.map(shapeStory),episodes:eps.map(e=>({...e,title:admin?cleanEpisodeTitle(e.title):listenerTitle(e),segments:parseSegments(e).map(p=>({duration:p.duration,bytes:p.bytes,mime:p.mime,title:admin?cleanEpisodeTitle(p.title):undefined})),...permission(e)})),grants,progress,favorites:favorites.map(f=>f.story_id),people:people.filter(x=>x.archived_at==null).map(shapeUser),trashedUsers:people.filter(x=>x.archived_at!=null).sort((a,b)=>b.archived_at-a.archived_at).map(shapeUser),allGrants,genres:genres.map(g=>g.name),trash:trash.map(shapeStory),deletedEpisodes:deletedEpisodes.map(e=>({...e,title:cleanEpisodeTitle(e.title)})),activeUploads,storyViewers,notificationUnread:await unreadNotifications(u)})
 }
 
-async function createSession(userId:string){const token=hex(crypto.getRandomValues(new Uint8Array(32)).buffer),now=Date.now();const result=await db().prepare("INSERT INTO sessions(id,user_id,expires) SELECT ?,id,? FROM users WHERE id=? AND archived_at IS NULL AND role<>'admin'").bind(await hash(token),now+30*86400000,userId).run();if(!result.meta.changes)fail('Tài khoản không còn hoạt động.',401);await db().prepare('DELETE FROM sessions WHERE expires<?').bind(now).run();return json({ok:true},200,{'Set-Cookie':cookieName+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000'})}
+// Listeners keep a rolling idle window. Passkeys and owner sessions use their
+// own, shorter limits. A legacy 30-day session becomes eligible immediately.
+const day=86_400_000,listenerWindow=365*day;
+function listenerCookie(token:string,seconds:number){
+ return {'Set-Cookie':cookieName+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+seconds};
+}
+async function createSession(userId:string){
+ const token=hex(crypto.getRandomValues(new Uint8Array(32)).buffer),now=Date.now();
+ const result=await db().prepare(`INSERT INTO sessions(id,user_id,expires,started)
+   SELECT ?,id,?,? FROM users WHERE id=? AND archived_at IS NULL AND role='user'`)
+   .bind(await hash(token),now+listenerWindow,now,userId).run();
+ if(!result.meta.changes)fail('Tài khoản không còn hoạt động.',401);
+ await db().prepare('DELETE FROM sessions WHERE expires<?').bind(now).run();
+ return json({ok:true},200,listenerCookie(token,listenerWindow/1000));
+}
+// Origin-checked POST only. Extend the same revocable session, never recreate a
+// deleted row. Derive the original start for pre-upgrade 30-day listener cookies.
+async function renewListener(req:Request,u:any){
+ if(u.role!=='user')fail('Không thể gia hạn phiên quản trị.',403);
+ const now=Date.now(),token=sessionToken(req)!;
+ const row=await db().prepare(`UPDATE sessions SET
+   started=coalesce(nullif(started,0),expires-?),
+   expires=?
+   WHERE id=? AND user_id=? AND expires>? AND expires<=?
+   AND EXISTS(SELECT 1 FROM users WHERE id=sessions.user_id AND role='user' AND archived_at IS NULL)
+   RETURNING expires`).bind(30*day,now+listenerWindow,
+     await hash(token),u.id,now,now+listenerWindow-day).first<{expires:number}>();
+ if(!row)return json({ok:true});
+ return json({ok:true},200,listenerCookie(token,Math.floor((row.expires-now)/1000)));
+}
 
 async function auth(req:Request,kind:string){await ensureInitialAdmin(db(),env.NGHE_BOOTSTRAP_ADMIN_PASSWORD_HASH);const b=await req.json() as any;const now=Date.now();const name=str(b?.username,1,254).toLowerCase();const ip=req.headers.get('CF-Connecting-IP')||'local';
 const keys=await Promise.all([hash('account:'+name),hash('ip:'+ip)]);
@@ -128,6 +164,8 @@ await db().prepare('DELETE FROM attempts WHERE id=?').bind(keys[0]).run();if(u.r
 function demoAudio(n:number){const sampleRate=8000,seconds=30,count=sampleRate*seconds;const bytes=new Uint8Array(44+count*2),v=new DataView(bytes.buffer);const word=(i:number,s:string)=>{for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j))};word(0,'RIFF');v.setUint32(4,36+count*2,true);word(8,'WAVE');word(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sampleRate,true);v.setUint32(28,sampleRate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);word(36,'data');v.setUint32(40,count*2,true);for(let i=0;i<count;i++){const t=i/sampleRate,fade=Math.min(1,t/2,(seconds-t)/3);const a=[174.61,220,261.63][(n-1)%3];const wave=(Math.sin(2*Math.PI*a*t)+.35*Math.sin(2*Math.PI*a*1.5*t)+.18*Math.sin(2*Math.PI*a*2*t))*.13*fade*(.7+.3*Math.sin(t*.7));v.setInt16(44+i*2,Math.round(wave*32767),true)}return bytes}
 async function media(req:Request,id:string){
  const u=await required(req);let e=await episode(id);if(!await canViewStory(u,{id:e.story_id,visibility:e.story_visibility}))fail('Không tìm thấy tập audio.',404);if(!await allowed(u,e))fail('Bạn chưa được cấp quyền nghe tập này.',403);
+ const version=new URL(req.url).searchParams.get('v');
+ if(version!==null&&version!==String(e.media_version))fail('Audio đã thay đổi. Hãy tải lại tập.',409);
  const segments=episodeParts(e),segment=Number(new URL(req.url).searchParams.get('segment')||0);if(!Number.isInteger(segment)||segment<0||segment>=segments.length)fail('Không tìm thấy phần audio.',404);e={...e,...segments[segment]};
  let demo:Uint8Array|undefined;if(e.object_key.startsWith('demo:'))demo=demoAudio(Number(e.object_key.split(':')[1]));
  const size=demo?.length||e.bytes;if(!Number.isSafeInteger(size)||size<=0)fail('Audio chưa sẵn sàng.',404);const range=byteRange(req.headers.get('Range'),size);
@@ -189,6 +227,7 @@ if(path[0]==='media'&&['GET','HEAD'].includes(req.method))return await media(req
 const u=await required(req,path[0]==='admin');
 const access=await accountAccess(req,u,context);
 if(access){committed();return access}
+if(url.pathname==='/api/auth/renew'&&req.method==='POST')return await renewListener(req,u);
 if(path[0]==='auth'&&path[1]==='logout'&&req.method==='POST'){const token=sessionToken(req);if(token)await db().prepare('DELETE FROM sessions WHERE id=?').bind(await hash(token)).run();return json({ok:true},200,{'Set-Cookie':clearCookie})}
 if(path[0]==='auth'&&path[1]==='password'&&req.method==='POST'){const b=await req.json() as any;if(typeof b.password!=='string'||b.password.length<12||b.password.length>128)fail('Mật khẩu mới cần có từ 12 đến 128 ký tự.');const saved=await db().prepare('SELECT password,password_set FROM users WHERE id=?').bind(u.id).first<any>();if(!saved.password_set)fail('Liên hệ quản trị viên để thiết lập mật khẩu cho tài khoản này.',409);if(typeof b.current!=='string'||!await verify(b.current,saved.password))fail('Mật khẩu hiện tại chưa đúng.',401);await db().batch([db().prepare('UPDATE users SET password=? WHERE id=?').bind(await passwordHash(b.password),u.id),db().prepare('DELETE FROM account_recovery WHERE user_id=?').bind(u.id),db().prepare('DELETE FROM owner_challenges WHERE user_id=?').bind(u.id),db().prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id)]);return json({ok:true},200,{'Set-Cookie':clearCookie})}
 if(path[0]==='favorite'&&req.method==='POST'){const b=await req.json() as any;const s=await findVisibleStory(u,str(b.storyId));if(!s)fail('Không tìm thấy truyện.',404);if(b.active)await db().prepare('INSERT OR IGNORE INTO favorites(user_id,story_id,created) VALUES(?,?,?)').bind(u.id,b.storyId,Date.now()).run();else await db().prepare('DELETE FROM favorites WHERE user_id=? AND story_id=?').bind(u.id,b.storyId).run();return json({ok:true})}
@@ -242,7 +281,15 @@ if(path[0]==='admin'&&path[1]==='trash'){
  if(req.method==='DELETE'){const b=await req.json() as any;if(b.confirm!==story.id)fail('Cần xác nhận xóa vĩnh viễn truyện.');
  const chapterPending=(await db().prepare('SELECT object_key,upload_id FROM chapter_uploads WHERE story_id=? AND completed_chapter_id IS NULL').bind(story.id).all()).results as any[];for(const x of chapterPending){try{await bucket().resumeMultipartUpload(x.object_key,x.upload_id).abort()}catch{}await bucket().delete(x.object_key)}
  const pending=(await db().prepare('SELECT * FROM uploads WHERE story_id=?').bind(story.id).all()).results;for(const x of (pending as any[]).filter(x=>!x.completed_episode_id))try{await bucket().resumeMultipartUpload(x.object_key,x.upload_id).abort()}catch{}
- const objects=(await db().prepare('SELECT object_key,segments FROM episodes WHERE story_id=?').bind(story.id).all()).results.flatMap((x:any)=>[x.object_key,...parseSegments(x).map((p:any)=>p.object_key)]).filter((k:string)=>!k.startsWith('demo:')&&!k.startsWith('composite:'));objects.push(...pending.filter((x:any)=>!x.completed_episode_id).map((x:any)=>x.object_key));objects.push(...(await db().prepare('SELECT object_key FROM chapters WHERE story_id=?').bind(story.id).all()).results.map((c:any)=>c.object_key));if(story.sample_key)objects.push(story.sample_key);if(story.cover_key)objects.push(story.cover_key);for(let i=0;i<objects.length;i+=1000)await bucket().delete(objects.slice(i,i+1000));
+ const audio=new Set<string>(pending.map(x=>String(x.object_key)));
+ const files=await db().prepare('SELECT object_key,segments FROM episodes WHERE story_id=?').bind(story.id).all();
+ for(const file of files.results){
+   audio.add(String(file.object_key));
+   for(const part of parseSegments(file))audio.add(part.object_key);
+ }
+ await removeUnreferencedFiles(false,audio,story.id);
+ const objects=(await db().prepare('SELECT object_key FROM chapters WHERE story_id=?').bind(story.id).all()).results.map(c=>String(c.object_key));
+ if(story.sample_key)objects.push(story.sample_key);if(story.cover_key)objects.push(story.cover_key);for(let i=0;i<objects.length;i+=1000)await bucket().delete(objects.slice(i,i+1000));
  await db().batch([db().prepare('DELETE FROM uploads WHERE story_id=?').bind(story.id),db().prepare('DELETE FROM stories WHERE id=? AND archived=1').bind(story.id)]);return json({ok:true})}
 }
 if(path[0]==='admin'&&path[1]==='users'&&path[3]==='alias'&&req.method==='PUT'){const target=await db().prepare('SELECT id FROM users WHERE id=? AND archived_at IS NULL').bind(str(path[2])).first();if(!target)fail('Không tìm thấy người dùng.',404);const b=await req.json() as any,alias=str(b.alias,0,100);if(alias)await db().prepare('INSERT INTO admin_aliases(admin_id,user_id,alias,updated) VALUES(?,?,?,?) ON CONFLICT(admin_id,user_id) DO UPDATE SET alias=excluded.alias,updated=excluded.updated').bind(u.id,path[2],alias,Date.now()).run();else await db().prepare('DELETE FROM admin_aliases WHERE admin_id=? AND user_id=?').bind(u.id,path[2]).run();return json({ok:true})}

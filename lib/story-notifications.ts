@@ -1,14 +1,31 @@
 import {env} from 'cloudflare:workers';
-import {cleanEpisodeTitle,listenerTitle} from './audio-utils';
+import {listenerTitle} from './audio-utils';
 import {visibleSQL,visibleArgs} from './catalog-access';
 const db=()=>env.DB!;
-export function episodeEventStatement(episode:any,kind:string,dedupe:string,objectKey?:string){
- if(objectKey)return db().prepare('INSERT OR IGNORE INTO story_events(id,story_id,episode_id,kind,title,dedupe,created) SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM episodes WHERE id=? AND object_key=? AND deleted=0)').bind(crypto.randomUUID(),episode.story_id,episode.id,kind,cleanEpisodeTitle(episode.title),dedupe,Date.now(),episode.id,objectKey);
- return db().prepare('INSERT OR IGNORE INTO story_events(id,story_id,episode_id,kind,title,dedupe,created) VALUES(?,?,?,?,?,?,?)').bind(crypto.randomUUID(),episode.story_id,episode.id,kind,cleanEpisodeTitle(episode.title),dedupe,Date.now());
+// These statements run in the same D1 transaction as publication. A nonzero
+// activity survives hide, trash and restore. Only the first release can notify.
+export function publicationStatements(id:string,now:number){
+ const event=crypto.randomUUID();
+ return [
+  db().prepare(`INSERT OR IGNORE INTO story_events(id,story_id,episode_id,kind,title,dedupe,created)
+    SELECT ?,story_id,id,'new',title,'release:'||id,? FROM episodes
+    WHERE id=? AND published=1 AND deleted=0 AND bytes>0 AND audio_activity=0`).bind(event,now,id),
+  db().prepare(`INSERT INTO publication_recipients(user_id,story_id,event_id)
+    SELECT u.id,s.id,n.id FROM story_events n JOIN stories s ON s.id=n.story_id
+    JOIN favorites f ON f.story_id=s.id JOIN users u ON u.id=f.user_id
+    WHERE n.id=? AND s.archived=0 AND u.archived_at IS NULL
+    AND (s.visibility='public' OR u.role='admin' OR EXISTS (
+      SELECT 1 FROM story_viewers sv WHERE sv.story_id=s.id AND sv.user_id=u.id))`).bind(event),
+  db().prepare(`UPDATE episodes SET audio_activity=? WHERE id=? AND published=1 AND deleted=0 AND bytes>0 AND audio_activity=0`).bind(now,id)
+ ];
 }
-export async function recordEpisodeEvent(episode:any,kind:string,dedupe:string){await episodeEventStatement(episode,kind,dedupe).run()}
 
-const scope=` FROM story_events n JOIN stories s ON s.id=n.story_id LEFT JOIN episodes e ON e.id=n.episode_id JOIN favorites f ON f.story_id=n.story_id AND f.user_id=? LEFT JOIN notification_reads r ON r.event_id=n.id AND r.user_id=f.user_id WHERE s.archived=0 AND (e.published=1 OR (e.id IS NULL AND n.kind='removed')) AND n.created>=f.created AND `+visibleSQL();
+// Unfollowing cascades to recipients. Also enforce visibility at read time.
+const scope=` FROM story_events n JOIN stories s ON s.id=n.story_id
+ JOIN episodes e ON e.id=n.episode_id AND e.story_id=s.id
+ JOIN publication_recipients f ON f.event_id=n.id AND f.user_id=?
+ LEFT JOIN notification_reads r ON r.event_id=n.id AND r.user_id=f.user_id
+ WHERE n.kind='new' AND s.archived=0 AND e.deleted=0 AND e.published=1 AND `+visibleSQL();
 export async function unreadNotifications(user:any){if(!user)return 0;const x=await db().prepare('SELECT count(*) AS total'+scope+' AND r.event_id IS NULL').bind(user.id,...visibleArgs(user)).first<any>();return x?.total||0}
 export async function notificationRoute(req:Request,ctx:any):Promise<Response|null>{
  const url=new URL(req.url),path=url.pathname.split('/').slice(2);if(path[0]!=='notifications')return null;const u=await ctx.required(req);

@@ -123,3 +123,54 @@
   .owner-box .button {white-space:normal}
   .account-tabs a:last-child:nth-child(odd) {grid-column:1/-1}
 }
+
+/* Keep the access icon and the optional YTB prefix on the title line. */
+.app-shell .episode-panel .episode-link .episode-index {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  color: var(--action);
+  background: transparent;
+}
+.app-shell .episode-panel .episode-link:has(.is-locked) .episode-index {
+  color: var(--gold-ink);
+  background: transparent;
+}
+.app-shell .episode-panel .episode-link .yt-mark {
+  display: inline;
+  color: #c21930;
+  margin: 0 .16em 0 0;
+  font-size: .875em;
+  font-weight: 700;
+  padding: 0;
+  background: transparent;
+}
+html[data-theme=dark] .app-shell .episode-panel .episode-link .yt-mark { color: #ff7783 }
+.audio-replace {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 14px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audio-replace p { margin: 0; font-size: .875rem; line-height: 1.5 }
+.app-shell .audio-replace .upload-drop {
+  color: var(--action);
+  background: var(--pale);
+  border-color: currentColor;
+  padding: 16px;
+  margin: 0;
+  min-height: auto;
+  text-align: center;
+}
+.audio-replace .upload-drop strong { font-size: .9375rem; font-weight: 600 }
+.audio-replace .upload-drop span { font-size: .8125rem; color: var(--muted) }
+.audio-replace .upload-drop:has(input:disabled) { border-color: var(--line) }
+.audio-replace .upload-drop input:disabled { cursor: default }
+.audio-replace .upload-drop:focus-within { outline: 2px solid var(--action) }
+.audio-replace progress { width: 100%; accent-color: var(--action) }
+.audio-replace .button-row { margin: 0; flex-wrap: wrap }

@@ -47,6 +47,17 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  r=await expect('auth/register',200,{method:'POST',data:{username:'listener_test',email:'listener@example.test',password:'Test-Listener-28371',role:'admin'}});const listener=extractCookie(r);
  r=await expect('state',200,{cookie:listener});state=await r.json();assert.equal(state.user.role,'user');assert.equal(state.people.length,0);assert(state.episodes.every(e=>!e.allowed));const listenerId=state.user.id;
 
+ const day=86400000,oldStart=Date.now()-400*day;
+ await db.prepare('UPDATE sessions SET started=?,expires=? WHERE user_id=?').bind(oldStart,Date.now()+day,listenerId).run();
+ assert((await (await expect('state',200,{cookie:listener})).json()).renewAfter<Date.now());
+ const extended=await expect('auth/renew',200,{method:'POST',cookie:listener});
+ assert.equal(extractCookie(extended),listener);
+ assert.match(extended.headers.get('set-cookie'),/HttpOnly.*Secure.*SameSite=Lax.*Max-Age=31536000/);
+ assert((await (await expect('state',200,{cookie:listener})).json()).renewAfter>Date.now());
+ assert.equal((await expect('auth/renew',200,{method:'POST',cookie:listener})).headers.get('set-cookie'),null);
+ await expect('auth/renew',403,{method:'POST',cookie:admin});
+ await expect('auth/renew',401,{method:'POST'});
+ checks.push('An active listener renews past one year, once per day. Admin cannot use listener renewal');
  await testStoryViews({db,expect,checks,admin,listener,listenerId});
  // The old brand photo is no longer returned or editable even if a stored value exists.
  assert(!('siteAvatar' in state));
@@ -263,7 +274,7 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  const mergedEpisode=await legacyPlaylist('legacy-mix',11,[futureEpisode,episodeId]);
  await legacyAccess({userId:otherId,storyId,whole:false,episodes:[episodeId]});await expect('media/'+mergedEpisode,403,{cookie:other});r=await expect('media/'+mergedEpisode+'?segment=0',206,{cookie:listener,headers:{Range:'bytes=0-43'}});assert.deepEqual(new Uint8Array(await r.arrayBuffer()),new Uint8Array(10));await expect('media/'+mergedEpisode+'?segment=1',200,{cookie:listener});await expect('media/'+mergedEpisode+'?segment=2',404,{cookie:listener});r=await expect('state',200,{cookie:listener});state=await r.json();assert.equal(state.episodes.find(e=>e.id===mergedEpisode).duration,42);assert(state.episodes.find(e=>e.id===mergedEpisode).segments.every(p=>!('object_key'in p)));checks.push('Merged episode timeline, per-segment streaming, authorization and hidden storage keys verified');
  await saveOwned(listener,{episodeId,position:20,duration:30});
- await expect('admin/uploads',410,{method:'POST',cookie:admin,data:{storyId,title:'Tập 10 mới',number:10,filename:'replacement.mp3',size:57,replaceEpisodeId:episodeId}});
+ await expect('admin/uploads',409,{method:'POST',cookie:admin,data:{storyId,title:'Tập 10 mới',number:10,filename:'replacement.mp3',size:57,replaceEpisodeId:episodeId}});
  r=await expect('media/'+episodeId,206,{cookie:other,headers:{Range:'bytes=0-43'}});
  assert.deepEqual(new Uint8Array(await r.arrayBuffer()),payload.slice(0,44));
  state=await(await expect('state',200,{cookie:listener})).json();
@@ -271,7 +282,7 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  assert.equal(state.episodes.find(e=>e.id===episodeId).media_version,1);
  r=await expect('media/'+mergedEpisode+'?segment=1',206,{cookie:listener,headers:{Range:'bytes=0-43'}});
  assert.deepEqual(new Uint8Array(await r.arrayBuffer()),payload.slice(0,44));
- checks.push('Retired merge and replacement endpoints preserve existing files, progress, grants and media versions');
+ checks.push('Retired merge and unversioned replacement requests preserve existing files, progress, grants and media versions');
  await expect('admin/episodes/'+episodeId,200,{method:'DELETE',cookie:admin});await expect('media/'+episodeId,404,{cookie:admin});await expect('media/'+mergedEpisode+'?segment=0',200,{method:'HEAD',cookie:listener});r=await expect('state',200,{cookie:admin});state=await r.json();assert(state.deletedEpisodes.some(e=>e.id===episodeId));assert(!state.episodes.some(e=>e.id===episodeId));await expect('admin/episodes/'+episodeId+'/restore',200,{method:'POST',cookie:admin,data:{number:20}});await expect('media/'+episodeId,200,{method:'HEAD',cookie:other});checks.push('Deleted episodes are recoverable; deleting a source does not break existing merged episodes');
  const hiddenMerge=await legacyPlaylist('legacy-hidden',2,[futureEpisode,resumedEpisode],true);await expect('media/'+futureEpisode,404,{cookie:admin});await expect('admin/episodes/'+futureEpisode+'/restore',409,{method:'POST',cookie:admin,data:{number:2}});await expect('admin/episodes/'+futureEpisode+'/restore',200,{method:'POST',cookie:admin,data:{number:200}});await expect('media/'+hiddenMerge+'?segment=1',200,{method:'HEAD',cookie:listener});checks.push('Legacy hidden originals survive; restore rejects numbering conflicts and supports a new number');
  await expect('favorite',200,{method:'POST',cookie:listener,data:{storyId,active:true}});r=await expect('state',200,{cookie:listener});state=await r.json();assert(state.favorites.includes(storyId));checks.push('Favorites persist per user');
@@ -284,8 +295,8 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  r=await expect('admin/uploads',200,{method:'POST',cookie:admin,data:{storyId,title:'',number:300,filename:'Tập 300 (2820 - 2828).wav',size:16,duration:10}});const notifiedUpload=await r.json();await expect('admin/uploads/'+notifiedUpload.id+'?part=1',200,{method:'PUT',cookie:admin,raw:new Uint8Array(16)});r=await expect('admin/uploads/'+notifiedUpload.id,200,{method:'POST',cookie:admin,data:{}});const notifiedEpisode=(await r.json()).id;
  await expect('admin/uploads/'+notifiedUpload.id,200,{method:'POST',cookie:admin,data:{}});r=await expect('notifications',200,{cookie:listener});let notices=await r.json();assert.equal(notices.items.length,1);assert.equal(notices.items[0].title,'Tập 300');assert.equal(notices.items[0].kind,'new');assert.equal(notices.unread,1);const newNotice=notices.items[0].id;
  r=await expect('notifications',200,{cookie:other});assert.equal((await r.json()).items.length,0);await expect('notifications/'+newNotice,404,{method:'POST',cookie:other,data:{}});await expect('notifications/'+newNotice,200,{method:'POST',cookie:listener,data:{}});r=await expect('state',200,{cookie:listener});assert.equal((await r.json()).notificationUnread,0);
- await expect('favorite',200,{method:'POST',cookie:other,data:{storyId,active:true}});await expect('admin/episodes/'+notifiedEpisode,200,{method:'PUT',cookie:admin,data:{title:'Tập 301 (30 - 40).MP3',number:301,isPublic:true}});r=await expect('notifications?q='+encodeURIComponent('Tập 301'),200,{cookie:listener});notices=await r.json();assert.equal(notices.items.length,1);assert.equal(notices.items[0].title,'Tập 301');assert.equal(notices.items[0].kind,'updated');assert.equal(notices.unread,1);
- await expect('notifications/read-all',200,{method:'POST',cookie:listener,data:{until:Date.now()}});r=await expect('notifications',200,{cookie:other});assert.equal((await r.json()).unread,1);r=await expect('notifications',200,{cookie:listener});assert.equal((await r.json()).unread,0);checks.push('Followers receive cleaned new/update events once per upload; search, per-user unread/read-all and recipient isolation verified');
+ await expect('favorite',200,{method:'POST',cookie:other,data:{storyId,active:true}});await expect('admin/episodes/'+notifiedEpisode,200,{method:'PUT',cookie:admin,data:{title:'Tập 301 (30 - 40).MP3',number:301,isPublic:true}});r=await expect('notifications?q='+encodeURIComponent('Tập 301'),200,{cookie:listener});notices=await r.json();assert.equal(notices.items.length,0);assert.equal(notices.unread,0);
+ await expect('notifications/read-all',200,{method:'POST',cookie:listener,data:{until:Date.now()}});r=await expect('notifications',200,{cookie:other});assert.equal((await r.json()).unread,0);r=await expect('notifications',200,{cookie:listener});assert.equal((await r.json()).unread,0);checks.push('Only current followers receive an event on first release; search, per-user unread/read-all and recipient isolation verified');
  // All-access and public audio never bypass private story visibility.
  await legacyAccess({userId:listenerId,storyId:'*',whole:true,episodes:[]});await expect('admin/stories/'+storyId,200,{method:'PUT',cookie:admin,data:{visibility:'private',realms:'Cảnh giới chỉ người được cấp quyền xem mới đọc được'}});
  for(const cookie of [undefined,listener,other]){r=await expect('state',200,{cookie});state=await r.json();assert(!state.stories.some(s=>s.id===storyId));assert(!state.episodes.some(e=>e.story_id===storyId));assert(!state.grants.some(g=>g.story_id===storyId));assert(!state.favorites.includes(storyId));assert(!state.progress.some(p=>p.episode_id===episodeId));assert.equal(state.storyViewers.length,0);await expect('covers/'+storyId,404,{cookie});await expect('media/'+notifiedEpisode,cookie?404:401,{cookie});await expect('comments?storyId='+storyId,404,{cookie});if(cookie){await expect('favorite',404,{method:'POST',cookie,data:{storyId,active:true}});await expect('comments',404,{method:'POST',cookie,data:{storyId,body:'Blocked by visibility'}});r=await expect('notifications',200,{cookie});assert.equal((await r.json()).items.length,0)}}
@@ -298,7 +309,7 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  }
  await expect('admin/stories/'+storyId+'/viewers',403,{method:'PUT',cookie:listener,data:{userId:listenerId,allowed:true}});await expect('admin/stories/'+storyId+'/viewers',200,{method:'PUT',cookie:admin,data:{userId:listenerId,allowed:true}});
  r=await expect('state',200,{cookie:listener});state=await r.json();assert(state.stories.some(s=>s.id===storyId));assert(!('visibility' in state.stories.find(s=>s.id===storyId)));assert.equal(state.stories.find(s=>s.id===storyId).realms,'Cảnh giới chỉ người được cấp quyền xem mới đọc được');await expect('media/'+episodeId,200,{method:'HEAD',cookie:listener});await expect('covers/'+storyId,200,{cookie:listener});
- await expect('admin/stories/'+storyId+'/viewers',200,{method:'PUT',cookie:admin,data:{userId:otherId,allowed:true}});await expect('media/'+notifiedEpisode,200,{method:'HEAD',cookie:other});await expect('media/'+mergedEpisode,403,{cookie:other});await expect('media/'+episodeId,200,{method:'HEAD',cookie:other});r=await expect('notifications',200,{cookie:listener});assert((await r.json()).items.length>=2);
+ await expect('admin/stories/'+storyId+'/viewers',200,{method:'PUT',cookie:admin,data:{userId:otherId,allowed:true}});await expect('media/'+notifiedEpisode,200,{method:'HEAD',cookie:other});await expect('media/'+mergedEpisode,403,{cookie:other});await expect('media/'+episodeId,200,{method:'HEAD',cookie:other});r=await expect('notifications',200,{cookie:listener});assert.equal((await r.json()).items.length,1);
  await expect('admin/stories/'+storyId+'/viewers',200,{method:'PUT',cookie:admin,data:{userId:listenerId,allowed:false}});await expect('media/'+notifiedEpisode,404,{cookie:listener});await expect('comments?storyId='+storyId,404,{cookie:listener});r=await expect('state',200,{cookie:admin});state=await r.json();assert(state.stories.some(s=>s.id===storyId));assert(state.storyViewers.some(v=>v.user_id===otherId&&v.story_id===storyId));checks.push('Private stories, covers, public audio, grants, progress, favorites and notifications stay hidden even from all-access users; explicit viewers and revocation enforced');
  await expect('admin/stories/'+storyId,200,{method:'PUT',cookie:admin,data:{visibility:'public'}});await legacyAccess({userId:listenerId,storyId:'*',whole:false,episodes:[]});await expect('favorite',200,{method:'POST',cookie:other,data:{storyId,active:false}});r=await expect('notifications',200,{cookie:other});assert.equal((await r.json()).items.length,0);
  // A real WAV container and its PCM data survive upload, storage and streaming unchanged.
@@ -312,10 +323,73 @@ await applyApiMigrations(db);await seedApiFixtures(db,testHash);
  assert.equal(await db.prepare("SELECT id FROM episodes WHERE number=500 AND story_id=?").bind(storyId).first(),null);
  const parallelStart=performance.now(),concurrency=24;
  const parallel=await Promise.all(Array.from({length:concurrency},async(_,i)=>{const rr=await expect('media/'+hiddenMerge+'?segment=1',206,{cookie:i%2?listener:admin,headers:{Range:'bytes=0-65535'}});assert.equal((await rr.arrayBuffer()).byteLength,65536);const sr=await expect('state',200,{cookie:i%2?listener:admin});assert((await sr.json()).stories.some(s=>s.id===storyId));return true}));assert.equal(parallel.length,concurrency);console.log(JSON.stringify({isolatedConcurrentClients:concurrency,rangeBytesPerRead:65536,elapsedMs:Math.round(performance.now()-parallelStart)}));checks.push('Twenty-four concurrent isolated streaming/state clients complete without permission leaks or API failures');
+ // A listener's progress, explicit grant and place in the list belong to the episode.
+ const currentFile=()=>db.prepare('SELECT * FROM episodes WHERE id=?').bind(originalEpisode.id).first();
+ const initialFile=await currentFile();
+ await expect('admin/episode-labels/'+storyId,200,{method:'PUT',cookie:admin,data:{
+   youtube:true,episodes:[{id:originalEpisode.id,updated:initialFile.updated}]}});
+ await db.prepare('UPDATE episodes SET manual_order=7 WHERE id=?').bind(originalEpisode.id).run();
+ const beforeFile=await currentFile();
+ assert.equal(beforeFile.on_youtube,1);
+ assert.equal(beforeFile.audio_activity,initialFile.audio_activity);
+ await legacyAccess({userId:listenerId,storyId,whole:false,episodes:[beforeFile.id]});
+ await saveOwned(listener,{episodeId:beforeFile.id,position:1.5,duration:2});
+ const beforeNotices=(await (await expect('notifications',200,{cookie:listener})).json());
+ assert.equal(beforeNotices.unread,1);
+ const wave2=Buffer.from(wav);wave2.fill(0,44);
+ const newHash=createHash('sha256').update(wave2).digest('hex');
+ const replaceRequest={storyId,number:400,replaceEpisodeId:beforeFile.id,mediaVersion:beforeFile.media_version,
+   updated:beforeFile.updated,filename:'Tập 999.wav',title:'Should not rename',size:wave2.length,fingerprint:'wave-2'};
+ const beginReplace=async(data=replaceRequest,code=200,cookie=admin)=>
+   (await expect('admin/uploads',code,{method:'POST',cookie,data})).json();
+ await beginReplace(replaceRequest,403,listener);
+ await beginReplace({...replaceRequest,updated:initialFile.updated},409);
+ const cancelled=await beginReplace();
+ await expect('admin/uploads/'+cancelled.id,200,{method:'DELETE',cookie:admin});
+ assert.deepEqual(await currentFile(),beforeFile);
+ const swap=await beginReplace(),swapRoute='admin/uploads/'+swap.id;
+ await expect(swapRoute+'?part=1',422,{method:'PUT',cookie:admin,raw:wave2});
+ const part=await (await expect(swapRoute+'?part=1',200,{method:'PUT',cookie:admin,raw:wave2,headers:{'X-Audio-SHA256':newHash}})).json();
+ assert.equal((await beginReplace({...replaceRequest,resumeId:swap.id})).parts[0].sha256,newHash);
+ const finishSwap={method:'POST',cookie:admin,data:{parts:[part],duration:2}};
+ await expect(swapRoute,422,{...finishSwap,data:{parts:[part],duration:0}});
+ assert.deepEqual(await currentFile(),beforeFile);
+ for(let attempt=0;attempt<2;attempt++){
+   const receipt=await (await expect(swapRoute,200,finishSwap)).json();
+   assert.equal(receipt.id,beforeFile.id);assert(receipt.integrityVerified);
+ }
+ const afterFile=await currentFile();
+ for(const k of ['id','number','story_id','title','manual_order','created','on_youtube','is_public','published'])
+   assert.equal(afterFile[k],beforeFile[k],k);
+ assert.equal(afterFile.media_version,beforeFile.media_version+1);
+ assert(afterFile.audio_activity>beforeFile.audio_activity);
+ assert.notEqual(afterFile.object_key,beforeFile.object_key);
+ assert.deepEqual(Buffer.from(await (await expect('media/'+afterFile.id,200,{cookie:listener})).arrayBuffer()),wave2);
+ assert.equal((await db.prepare('SELECT position FROM progress WHERE user_id=? AND episode_id=?').bind(listenerId,afterFile.id).first()).position,1.5);
+ await beginReplace(replaceRequest,409);
+ // Hiding and restoring a published episode must not create another release.
+ for(const published of [false,true]){
+   await expect('admin/release/'+afterFile.id,200,{method:'PUT',cookie:admin,data:{published}});
+   assert.equal((await currentFile()).audio_activity,afterFile.audio_activity);
+ }
+ const afterNotices=await (await expect('notifications',200,{cookie:listener})).json();
+ assert.deepEqual(afterNotices.items.map(n=>n.id),beforeNotices.items.map(n=>n.id));
+ assert.equal(afterNotices.unread,beforeNotices.unread);
+ const concurrent=await beginReplace({...replaceRequest,mediaVersion:afterFile.media_version,updated:(await currentFile()).updated});
+ const part2=await (await expect('admin/uploads/'+concurrent.id+'?part=1',200,{method:'PUT',cookie:admin,raw:wave2,headers:{'X-Audio-SHA256':newHash}})).json();
+ await expect('admin/episodes/'+afterFile.id,200,{method:'PUT',cookie:admin,data:{title:'Sửa thông tin tập'}});
+ await expect('admin/uploads/'+concurrent.id,409,{...finishSwap,data:{parts:[part2],duration:2}});
+ await expect('admin/uploads/'+concurrent.id,200,{method:'DELETE',cookie:admin});
+ assert.equal((await currentFile()).audio_activity,afterFile.audio_activity);
+ for(const active of [false,true]){
+   await expect('favorite',200,{method:'POST',cookie:listener,data:{storyId,active}});
+   assert.equal((await (await expect('notifications',200,{cookie:listener})).json()).items.length,0);
+ }
+ checks.push('Replace preserves order, title, grants, label and progress, changes bytes once, rejects conflicting edits and never rings the bell. Refollow does not replay events');
  await expect('auth/google/challenge',503,{method:'POST',data:{}});
  await expect('admin/google',403,{method:'PUT',cookie:listener,data:{clientId:''}});
  checks.push('Google login fails closed until configured by admin');
- await expect('auth/login',401,{method:'POST',data:{username:'listener_test',password:'WrongPassword12'}});await expect('auth/logout',200,{method:'POST',cookie:listener,data:{}});await expect('media/'+episodeId,401,{cookie:listener});checks.push('Incorrect credentials and invalidated sessions rejected');
+ await expect('auth/login',401,{method:'POST',data:{username:'listener_test',password:'WrongPassword12'}});await expect('auth/logout',200,{method:'POST',cookie:listener,data:{}});await expect('media/'+episodeId,401,{cookie:listener});await expect('auth/renew',401,{method:'POST',cookie:listener});checks.push('Incorrect credentials and invalidated sessions rejected');
  await expect('admin/stories/'+storyId,200,{method:'DELETE',cookie:admin});await expect('media/'+episodeId,404,{cookie:admin});checks.push('Archived stories no longer expose audio');
  r=await expect('state',200,{cookie:admin});state=await r.json();assert(state.trash.some(s=>s.id===storyId));assert(!state.stories.some(s=>s.id===storyId));await expect('covers/'+storyId,401);await expect('admin/trash/'+storyId,200,{method:'POST',cookie:admin,data:{}});await expect('media/'+episodeId,200,{method:'HEAD',cookie:admin});await expect('covers/'+storyId,200);r=await expect('state',200,{cookie:admin});state=await r.json();assert.equal(state.episodes.find(e=>e.id===episodeId).is_public,0);checks.push('Trash hides stories and media; restore preserves covers, episodes and access state');
  r=await expect('admin/chapters?'+new URLSearchParams({storyId,number:'1',title:'Purge fixture',filename:'purge.txt'}),201,{...chapterUpload,cookie:admin});const purgeChapter=(await r.json()).id;

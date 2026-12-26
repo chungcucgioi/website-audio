@@ -90,7 +90,7 @@ export async function testAudioTrash({db,bucket,admin,listener,expect,checks}) {
  const trashed=after.deletedEpisodes.filter(x=>snapshot.some(y=>y.id===x.id)).map(x=>target(x.id,x.updated));
  assert.equal(trashed.length,2);assert(trashed.every(t=>t.updated>0));
  await expect(path,409,trash);
- assert.equal((await db.prepare("SELECT count(*) n FROM story_events WHERE story_id=? AND kind='removed'").bind(story).first()).n,2);
+ assert.equal((await db.prepare("SELECT count(*) n FROM story_events WHERE story_id=? AND kind='removed'").bind(story).first()).n,0);
  await expect('admin/episodes/bulk-2/restore',200,{method:'POST',cookie:admin,data:{}});
  await expect(path,409,post(story,'purge',trashed));assert.equal(await status('bulk-1'),1);
  assert.equal(await status('bulk-2'),0);assert(await bucket.head(unshared));
